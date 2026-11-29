@@ -1,0 +1,1016 @@
+{
+  "capabilities_video": {
+    "available": true,
+    "chaining": {
+      "available": false,
+      "reason": "A clip is made in one pass; joining several is not built yet."
+    },
+    "clips_bytes": 0,
+    "engine": {
+      "default_variant": "distilled",
+      "id": "fake",
+      "image_to_video": true,
+      "interruptible": true,
+      "licence": {
+        "name": "Test licence",
+        "noncommercial": false,
+        "notice": "Made with the fake video engine.",
+        "revision": "fake-1",
+        "statement": "I have read the test licence and my use of this test clip is covered by it.",
+        "summary": "A stand-in for the real licence's summary, so that the page's licence panel has something to show in a test.",
+        "url": "https://example.org/test-licence"
+      },
+      "memory_gb": 0.1,
+      "model_id": "fake-video",
+      "notes": "A stand-in that makes a test clip with ffmpeg.",
+      "sound": true,
+      "title": "Fake video",
+      "variants": [
+        "distilled",
+        "dev"
+      ]
+    },
+    "hint": null,
+    "licence": {
+      "accepted": true,
+      "accepted_at": "2026-11-24T16:47:07.819Z",
+      "name": "Test licence",
+      "noncommercial": false,
+      "notice": "Made with the fake video engine.",
+      "outdated": false,
+      "revision": "fake-1",
+      "statement": "I have read the test licence and my use of this test clip is covered by it.",
+      "summary": "A stand-in for the real licence's summary, so that the page's licence panel has something to show in a test.",
+      "url": "https://example.org/test-licence"
+    },
+    "memory": {
+      "message": null,
+      "ok": true
+    },
+    "qualities": [
+      {
+        "available": true,
+        "id": "draft",
+        "label": "Draft",
+        "reason": null
+      },
+      {
+        "available": false,
+        "id": "final",
+        "label": "Final",
+        "reason": "Not tried on this machine yet."
+      }
+    ],
+    "reason": null,
+    "state": "ready",
+    "tools": {
+      "ffmpeg": true,
+      "ffprobe": true
+    }
+  },
+  "capabilities_video_unaccepted": {
+    "available": true,
+    "chaining": {
+      "available": false,
+      "reason": "A clip is made in one pass; joining several is not built yet."
+    },
+    "clips_bytes": 0,
+    "engine": {
+      "default_variant": "distilled",
+      "id": "fake",
+      "image_to_video": true,
+      "interruptible": true,
+      "licence": {
+        "name": "Test licence",
+        "noncommercial": false,
+        "notice": "Made with the fake video engine.",
+        "revision": "fake-1",
+        "statement": "I have read the test licence and my use of this test clip is covered by it.",
+        "summary": "A stand-in for the real licence's summary, so that the page's licence panel has something to show in a test.",
+        "url": "https://example.org/test-licence"
+      },
+      "memory_gb": 0.1,
+      "model_id": "fake-video",
+      "notes": "A stand-in that makes a test clip with ffmpeg.",
+      "sound": true,
+      "title": "Fake video",
+      "variants": [
+        "distilled",
+        "dev"
+      ]
+    },
+    "hint": null,
+    "licence": {
+      "accepted": false,
+      "accepted_at": null,
+      "name": "Test licence",
+      "noncommercial": false,
+      "notice": "Made with the fake video engine.",
+      "outdated": false,
+      "revision": "fake-1",
+      "statement": "I have read the test licence and my use of this test clip is covered by it.",
+      "summary": "A stand-in for the real licence's summary, so that the page's licence panel has something to show in a test.",
+      "url": "https://example.org/test-licence"
+    },
+    "memory": {
+      "message": null,
+      "ok": true
+    },
+    "qualities": [
+      {
+        "available": true,
+        "id": "draft",
+        "label": "Draft",
+        "reason": null
+      },
+      {
+        "available": false,
+        "id": "final",
+        "label": "Final",
+        "reason": "Not tried on this machine yet."
+      }
+    ],
+    "reason": null,
+    "state": "ready",
+    "tools": {
+      "ffmpeg": true,
+      "ffprobe": true
+    }
+  },
+  "counts": {
+    "all": 6,
+    "deleted": 0,
+    "deleted_items": 0,
+    "kept": 0
+  },
+  "facets": {
+    "models": [
+      {
+        "count": 6,
+        "value": "fake-video \u00b7 distilled"
+      }
+    ],
+    "sizes": []
+  },
+  "licence_answer": {
+    "accepted": true,
+    "accepted_at": "2026-11-24T16:47:07.819Z",
+    "name": "Test licence",
+    "noncommercial": false,
+    "notice": "Made with the fake video engine.",
+    "outdated": false,
+    "revision": "fake-1",
+    "statement": "I have read the test licence and my use of this test clip is covered by it.",
+    "summary": "A stand-in for the real licence's summary, so that the page's licence panel has something to show in a test.",
+    "url": "https://example.org/test-licence"
+  },
+  "licence_refusal": {
+    "code": "licence_not_accepted",
+    "detail": "You need to acknowledge the video model's licence before a clip can be made.",
+    "hint": "Open the Video tab, read the licence and tick the box."
+  },
+  "licence_withdrawn": {
+    "accepted": false,
+    "accepted_at": null,
+    "name": "Test licence",
+    "noncommercial": false,
+    "notice": "Made with the fake video engine.",
+    "outdated": false,
+    "revision": "fake-1",
+    "statement": "I have read the test licence and my use of this test clip is covered by it.",
+    "summary": "A stand-in for the real licence's summary, so that the page's licence panel has something to show in a test.",
+    "url": "https://example.org/test-licence"
+  },
+  "limits_video": {
+    "estimate": {
+      "buckets": [
+        5,
+        10,
+        20,
+        30
+      ],
+      "history": [],
+      "kind": "stand-in",
+      "overhead_s": 1.0,
+      "points": [
+        [
+          0.0,
+          1.0
+        ],
+        [
+          5.0,
+          2.0
+        ],
+        [
+          30.0,
+          6.0
+        ]
+      ],
+      "reference_pixels": 901120,
+      "source": "the test engine's own: a few seconds"
+    },
+    "fps": [
+      24
+    ],
+    "images": {
+      "end": 0,
+      "start": 1
+    },
+    "prompt_chars": 8000,
+    "qualities": {
+      "default": "draft",
+      "offered": [
+        "draft"
+      ]
+    },
+    "seconds": {
+      "choices": [
+        5,
+        10,
+        20,
+        30
+      ],
+      "default": 10,
+      "long_from": 10,
+      "long_note": "Longer clips can show odd body motion; try another seed.",
+      "max": 30,
+      "min": 1
+    },
+    "size": {
+      "default": [
+        1280,
+        704
+      ],
+      "max": 1920,
+      "min": 64,
+      "multiple": 64,
+      "presets": [
+        {
+          "height": 704,
+          "id": "landscape",
+          "label": "1280\u00d7704",
+          "make_height": 704,
+          "make_width": 1280,
+          "width": 1280
+        },
+        {
+          "height": 1080,
+          "id": "hd",
+          "label": "HD 1920\u00d71080",
+          "make_height": 1088,
+          "make_width": 1920,
+          "width": 1920
+        },
+        {
+          "height": 800,
+          "id": "scope",
+          "label": "Scope 2.40:1 \u00b7 1920\u00d7800",
+          "make_height": 832,
+          "make_width": 1920,
+          "width": 1920
+        },
+        {
+          "height": 576,
+          "id": "quick",
+          "label": "1024\u00d7576 (quick look)",
+          "make_height": 576,
+          "make_width": 1024,
+          "width": 1024
+        },
+        {
+          "height": 1280,
+          "id": "portrait",
+          "label": "704\u00d71280",
+          "make_height": 1280,
+          "make_width": 704,
+          "width": 704
+        },
+        {
+          "height": 320,
+          "id": "tiny",
+          "label": "512\u00d7320 (a test)",
+          "make_height": 320,
+          "make_width": 512,
+          "width": 512
+        }
+      ]
+    },
+    "sound_chars": 1000
+  },
+  "limits_video_with_history": {
+    "estimate": {
+      "buckets": [
+        5,
+        10,
+        20,
+        30
+      ],
+      "history": [
+        {
+          "fps": 24,
+          "height": 128,
+          "seconds": 1.0,
+          "took": 0.4,
+          "width": 256
+        },
+        {
+          "fps": 24,
+          "height": 128,
+          "seconds": 1.0,
+          "took": 0.3,
+          "width": 256
+        },
+        {
+          "fps": 24,
+          "height": 128,
+          "seconds": 1.0,
+          "took": 0.5,
+          "width": 256
+        },
+        {
+          "fps": 24,
+          "height": 128,
+          "seconds": 1.0,
+          "took": 0.6,
+          "width": 256
+        }
+      ],
+      "kind": "stand-in",
+      "overhead_s": 1.0,
+      "points": [
+        [
+          0.0,
+          1.0
+        ],
+        [
+          5.0,
+          2.0
+        ],
+        [
+          30.0,
+          6.0
+        ]
+      ],
+      "reference_pixels": 901120,
+      "source": "the test engine's own: a few seconds"
+    },
+    "fps": [
+      24
+    ],
+    "images": {
+      "end": 0,
+      "start": 1
+    },
+    "prompt_chars": 8000,
+    "qualities": {
+      "default": "draft",
+      "offered": [
+        "draft"
+      ]
+    },
+    "seconds": {
+      "choices": [
+        5,
+        10,
+        20,
+        30
+      ],
+      "default": 10,
+      "long_from": 10,
+      "long_note": "Longer clips can show odd body motion; try another seed.",
+      "max": 30,
+      "min": 1
+    },
+    "size": {
+      "default": [
+        1280,
+        704
+      ],
+      "max": 1920,
+      "min": 64,
+      "multiple": 64,
+      "presets": [
+        {
+          "height": 704,
+          "id": "landscape",
+          "label": "1280\u00d7704",
+          "make_height": 704,
+          "make_width": 1280,
+          "width": 1280
+        },
+        {
+          "height": 1080,
+          "id": "hd",
+          "label": "HD 1920\u00d71080",
+          "make_height": 1088,
+          "make_width": 1920,
+          "width": 1920
+        },
+        {
+          "height": 800,
+          "id": "scope",
+          "label": "Scope 2.40:1 \u00b7 1920\u00d7800",
+          "make_height": 832,
+          "make_width": 1920,
+          "width": 1920
+        },
+        {
+          "height": 576,
+          "id": "quick",
+          "label": "1024\u00d7576 (quick look)",
+          "make_height": 576,
+          "make_width": 1024,
+          "width": 1024
+        },
+        {
+          "height": 1280,
+          "id": "portrait",
+          "label": "704\u00d71280",
+          "make_height": 1280,
+          "make_width": 704,
+          "width": 704
+        },
+        {
+          "height": 320,
+          "id": "tiny",
+          "label": "512\u00d7320 (a test)",
+          "make_height": 320,
+          "make_width": 512,
+          "width": 512
+        }
+      ]
+    },
+    "sound_chars": 1000
+  },
+  "list": {
+    "next_before": "98f2624a35eb484a904ca67e3a225a78",
+    "runs": [
+      {
+        "binned_images": [],
+        "binned_tracks": [],
+        "binned_vectors": [],
+        "canceling": false,
+        "created_at": "2026-11-24T16:47:09.308Z",
+        "deleted_at": null,
+        "effective_prompt": "waiting one",
+        "error": null,
+        "expires_at": "2026-12-24T16:47:09.308Z",
+        "finished_at": "2026-11-24T16:47:09.731Z",
+        "id": "8fad30292276da819e7056009423f50f",
+        "images": [],
+        "inputs": [],
+        "lyrics": null,
+        "mode": "video",
+        "model_id": "fake-video \u00b7 distilled",
+        "notes": "",
+        "options": {
+          "engine": "fake",
+          "fps": 24,
+          "frames": 25,
+          "height": 128,
+          "keep_sound": true,
+          "mode": "text",
+          "quality": "draft",
+          "seconds": 1.0,
+          "seed": 2895769125,
+          "seed_was_random": true,
+          "segments": 1,
+          "sound": "",
+          "start": null,
+          "variant": "distilled",
+          "width": 256
+        },
+        "pinned": false,
+        "progress": null,
+        "project_id": null,
+        "prompt": "waiting one",
+        "prompt_ref": null,
+        "purge_at": null,
+        "queue_position": null,
+        "segments": [
+          {
+            "idx": 0,
+            "seconds": 1.042,
+            "status": "done"
+          }
+        ],
+        "started_at": "2026-11-24T16:47:09.360Z",
+        "status": "done",
+        "tags": [],
+        "tracks": [],
+        "vectors": [],
+        "video": {
+          "audio_channels": 2,
+          "audio_rate": 48000,
+          "bytes": 18140,
+          "download_url": "/api/videos/a328a5231a2bc14ab53d8b7ee1411c20?download=1",
+          "fps": 24.0,
+          "frames": 25,
+          "has_audio": true,
+          "height": 128,
+          "id": "a328a5231a2bc14ab53d8b7ee1411c20",
+          "note": null,
+          "poster_url": "/api/videos/a328a5231a2bc14ab53d8b7ee1411c20/poster",
+          "seconds": 1.042,
+          "seed": 2895769125,
+          "thumb_url": "/api/videos/a328a5231a2bc14ab53d8b7ee1411c20/thumb",
+          "url": "/api/videos/a328a5231a2bc14ab53d8b7ee1411c20",
+          "width": 256
+        }
+      },
+      {
+        "binned_images": [],
+        "binned_tracks": [],
+        "binned_vectors": [],
+        "canceling": false,
+        "created_at": "2026-11-24T16:47:09.305Z",
+        "deleted_at": null,
+        "effective_prompt": "slow one [fake:slow]",
+        "error": null,
+        "expires_at": "2026-12-24T16:47:09.305Z",
+        "finished_at": "2026-11-24T16:47:09.359Z",
+        "id": "98f2624a35eb484a904ca67e3a225a78",
+        "images": [],
+        "inputs": [],
+        "lyrics": null,
+        "mode": "video",
+        "model_id": "fake-video \u00b7 distilled",
+        "notes": "",
+        "options": {
+          "engine": "fake",
+          "fps": 24,
+          "frames": 25,
+          "height": 128,
+          "keep_sound": true,
+          "mode": "text",
+          "quality": "draft",
+          "seconds": 1.0,
+          "seed": 3909843400,
+          "seed_was_random": true,
+          "segments": 1,
+          "sound": "",
+          "start": null,
+          "variant": "distilled",
+          "width": 256
+        },
+        "pinned": false,
+        "progress": null,
+        "project_id": null,
+        "prompt": "slow one [fake:slow]",
+        "prompt_ref": null,
+        "purge_at": null,
+        "queue_position": null,
+        "segments": [],
+        "started_at": "2026-11-24T16:47:09.306Z",
+        "status": "canceled",
+        "tags": [],
+        "tracks": [],
+        "vectors": [],
+        "video": null
+      }
+    ]
+  },
+  "progress_event": {
+    "id": "599bee49cee77fac9e0c619b543c2dba",
+    "progress": {
+      "image": 1,
+      "of": 1,
+      "stage": "denoise",
+      "step": 0,
+      "steps": 0
+    }
+  },
+  "queue": {
+    "cap": 10,
+    "queued": [
+      {
+        "draft": false,
+        "id": "8fad30292276da819e7056009423f50f",
+        "kind": "video",
+        "movable": true,
+        "position": 1,
+        "title": "waiting one"
+      }
+    ],
+    "running": {
+      "draft": false,
+      "id": "98f2624a35eb484a904ca67e3a225a78",
+      "kind": "video",
+      "movable": false,
+      "position": null,
+      "title": "slow one [fake:slow]"
+    }
+  },
+  "requests": {
+    "licence": [
+      "accept",
+      "revision"
+    ],
+    "run_options": [
+      "fps",
+      "frames",
+      "height",
+      "keep_sound",
+      "mode",
+      "quality",
+      "seconds",
+      "seed",
+      "segments",
+      "sound",
+      "strength",
+      "width"
+    ]
+  },
+  "run_canceled": {
+    "binned_images": [],
+    "binned_tracks": [],
+    "binned_vectors": [],
+    "canceling": false,
+    "created_at": "2026-11-24T16:47:09.305Z",
+    "deleted_at": null,
+    "effective_prompt": "slow one [fake:slow]",
+    "error": null,
+    "expires_at": "2026-12-24T16:47:09.305Z",
+    "finished_at": "2026-11-24T16:47:09.359Z",
+    "id": "98f2624a35eb484a904ca67e3a225a78",
+    "images": [],
+    "inputs": [],
+    "lyrics": null,
+    "mode": "video",
+    "model_id": "fake-video \u00b7 distilled",
+    "notes": "",
+    "options": {
+      "engine": "fake",
+      "fps": 24,
+      "frames": 25,
+      "height": 128,
+      "keep_sound": true,
+      "mode": "text",
+      "quality": "draft",
+      "seconds": 1.0,
+      "seed": 3909843400,
+      "seed_was_random": true,
+      "segments": 1,
+      "sound": "",
+      "start": null,
+      "variant": "distilled",
+      "width": 256
+    },
+    "pinned": false,
+    "progress": null,
+    "project_id": null,
+    "prompt": "slow one [fake:slow]",
+    "prompt_ref": null,
+    "purge_at": null,
+    "queue_position": null,
+    "segments": [],
+    "started_at": "2026-11-24T16:47:09.306Z",
+    "status": "canceled",
+    "tags": [],
+    "tracks": [],
+    "vectors": [],
+    "video": null
+  },
+  "run_failed": {
+    "binned_images": [],
+    "binned_tracks": [],
+    "binned_vectors": [],
+    "canceling": false,
+    "created_at": "2026-11-24T16:47:09.278Z",
+    "deleted_at": null,
+    "effective_prompt": "a fox [fake:error]",
+    "error": {
+      "hint": "The server's log has the program's last lines.",
+      "message": "The video program stopped: RuntimeError: the fake video program was told to fail on this clip"
+    },
+    "expires_at": "2026-12-24T16:47:09.278Z",
+    "finished_at": "2026-11-24T16:47:09.285Z",
+    "id": "d18aa247e8bcfab8f25f619961874713",
+    "images": [],
+    "inputs": [],
+    "lyrics": null,
+    "mode": "video",
+    "model_id": "fake-video \u00b7 distilled",
+    "notes": "",
+    "options": {
+      "engine": "fake",
+      "fps": 24,
+      "frames": 25,
+      "height": 128,
+      "keep_sound": true,
+      "mode": "text",
+      "quality": "draft",
+      "seconds": 1.0,
+      "seed": 2423362516,
+      "seed_was_random": true,
+      "segments": 1,
+      "sound": "",
+      "start": null,
+      "variant": "distilled",
+      "width": 256
+    },
+    "pinned": false,
+    "progress": null,
+    "project_id": null,
+    "prompt": "a fox [fake:error]",
+    "prompt_ref": null,
+    "purge_at": null,
+    "queue_position": null,
+    "segments": [],
+    "started_at": "2026-11-24T16:47:09.279Z",
+    "status": "failed",
+    "tags": [],
+    "tracks": [],
+    "vectors": [],
+    "video": null
+  },
+  "run_image": {
+    "binned_images": [],
+    "binned_tracks": [],
+    "binned_vectors": [],
+    "canceling": false,
+    "created_at": "2026-11-24T16:47:08.436Z",
+    "deleted_at": null,
+    "effective_prompt": "the red room",
+    "error": null,
+    "expires_at": "2026-12-24T16:47:08.436Z",
+    "finished_at": "2026-11-24T16:47:08.918Z",
+    "id": "db2f0312fce061377121e573d32b6053",
+    "images": [],
+    "inputs": [
+      {
+        "can_4k": false,
+        "can_enlarge": false,
+        "enlarge_size": null,
+        "four_k": null,
+        "four_k_size": null,
+        "has_alpha": false,
+        "height": 100,
+        "id": "b0e2d9ccfe9607eda94e0556c4ffc3ab",
+        "position": 1,
+        "role": "reference",
+        "thumb_url": "/api/images/b0e2d9ccfe9607eda94e0556c4ffc3ab/thumb",
+        "url": "/api/images/b0e2d9ccfe9607eda94e0556c4ffc3ab",
+        "width": 100
+      }
+    ],
+    "lyrics": null,
+    "mode": "video",
+    "model_id": "fake-video \u00b7 distilled",
+    "notes": "",
+    "options": {
+      "engine": "fake",
+      "fps": 24,
+      "frames": 25,
+      "height": 128,
+      "keep_sound": true,
+      "mode": "image",
+      "quality": "draft",
+      "seconds": 1.0,
+      "seed": 4181746104,
+      "seed_was_random": true,
+      "segments": 1,
+      "sound": "",
+      "start": {
+        "frame": 0,
+        "image": 1,
+        "strength": 1.0
+      },
+      "variant": "distilled",
+      "width": 256
+    },
+    "pinned": false,
+    "progress": null,
+    "project_id": null,
+    "prompt": "the red room",
+    "prompt_ref": null,
+    "purge_at": null,
+    "queue_position": null,
+    "segments": [
+      {
+        "idx": 0,
+        "seconds": 1.042,
+        "status": "done"
+      }
+    ],
+    "started_at": "2026-11-24T16:47:08.438Z",
+    "status": "done",
+    "tags": [],
+    "tracks": [],
+    "vectors": [],
+    "video": {
+      "audio_channels": 2,
+      "audio_rate": 48000,
+      "bytes": 15319,
+      "download_url": "/api/videos/7d3cc9d77451a51d348bf2916ef11c68?download=1",
+      "fps": 24.0,
+      "frames": 25,
+      "has_audio": true,
+      "height": 128,
+      "id": "7d3cc9d77451a51d348bf2916ef11c68",
+      "note": null,
+      "poster_url": "/api/videos/7d3cc9d77451a51d348bf2916ef11c68/poster",
+      "seconds": 1.042,
+      "seed": 4181746104,
+      "thumb_url": "/api/videos/7d3cc9d77451a51d348bf2916ef11c68/thumb",
+      "url": "/api/videos/7d3cc9d77451a51d348bf2916ef11c68",
+      "width": 256
+    }
+  },
+  "run_queued": {
+    "binned_images": [],
+    "binned_tracks": [],
+    "binned_vectors": [],
+    "canceling": false,
+    "created_at": "2026-11-24T16:47:07.836Z",
+    "deleted_at": null,
+    "effective_prompt": "a fox in the snow. Sound: snow crunching",
+    "error": null,
+    "expires_at": null,
+    "finished_at": null,
+    "id": "599bee49cee77fac9e0c619b543c2dba",
+    "images": [],
+    "inputs": [],
+    "lyrics": null,
+    "mode": "video",
+    "model_id": "fake-video \u00b7 distilled",
+    "notes": "",
+    "options": {
+      "engine": "fake",
+      "fps": 24,
+      "frames": 25,
+      "height": 128,
+      "keep_sound": true,
+      "mode": "text",
+      "quality": "draft",
+      "seconds": 1.0,
+      "seed": 77,
+      "seed_was_random": false,
+      "segments": 1,
+      "sound": "snow crunching",
+      "start": null,
+      "variant": "distilled",
+      "width": 256
+    },
+    "pinned": false,
+    "progress": null,
+    "project_id": null,
+    "prompt": "a fox in the snow",
+    "prompt_ref": null,
+    "purge_at": null,
+    "queue_position": 1,
+    "segments": [],
+    "started_at": null,
+    "status": "queued",
+    "tags": [],
+    "tracks": [],
+    "vectors": [],
+    "video": null
+  },
+  "run_silent": {
+    "binned_images": [],
+    "binned_tracks": [],
+    "binned_vectors": [],
+    "canceling": false,
+    "created_at": "2026-11-24T16:47:08.942Z",
+    "deleted_at": null,
+    "effective_prompt": "a quiet fox [fake:silent]",
+    "error": null,
+    "expires_at": "2026-12-24T16:47:08.942Z",
+    "finished_at": "2026-11-24T16:47:09.263Z",
+    "id": "4e848d83e7499b1edeb3dca923cd046a",
+    "images": [],
+    "inputs": [],
+    "lyrics": null,
+    "mode": "video",
+    "model_id": "fake-video \u00b7 distilled",
+    "notes": "",
+    "options": {
+      "engine": "fake",
+      "fps": 24,
+      "frames": 25,
+      "height": 128,
+      "keep_sound": true,
+      "mode": "text",
+      "quality": "draft",
+      "seconds": 1.0,
+      "seed": 1916843259,
+      "seed_was_random": true,
+      "segments": 1,
+      "sound": "",
+      "start": null,
+      "variant": "distilled",
+      "width": 256
+    },
+    "pinned": false,
+    "progress": null,
+    "project_id": null,
+    "prompt": "a quiet fox [fake:silent]",
+    "prompt_ref": null,
+    "purge_at": null,
+    "queue_position": null,
+    "segments": [
+      {
+        "idx": 0,
+        "seconds": 1.042,
+        "status": "done"
+      }
+    ],
+    "started_at": "2026-11-24T16:47:08.943Z",
+    "status": "done",
+    "tags": [],
+    "tracks": [],
+    "vectors": [],
+    "video": {
+      "audio_channels": null,
+      "audio_rate": null,
+      "bytes": 4076,
+      "download_url": "/api/videos/fb37aa8fb515e25a69022670d524e80a?download=1",
+      "fps": 24.0,
+      "frames": 25,
+      "has_audio": false,
+      "height": 128,
+      "id": "fb37aa8fb515e25a69022670d524e80a",
+      "note": "This clip has no sound track.",
+      "poster_url": "/api/videos/fb37aa8fb515e25a69022670d524e80a/poster",
+      "seconds": 1.042,
+      "seed": 1916843259,
+      "thumb_url": "/api/videos/fb37aa8fb515e25a69022670d524e80a/thumb",
+      "url": "/api/videos/fb37aa8fb515e25a69022670d524e80a",
+      "width": 256
+    }
+  },
+  "run_text": {
+    "binned_images": [],
+    "binned_tracks": [],
+    "binned_vectors": [],
+    "canceling": false,
+    "created_at": "2026-11-24T16:47:07.836Z",
+    "deleted_at": null,
+    "effective_prompt": "a fox in the snow. Sound: snow crunching",
+    "error": null,
+    "expires_at": "2026-12-24T16:47:07.836Z",
+    "finished_at": "2026-11-24T16:47:08.418Z",
+    "id": "599bee49cee77fac9e0c619b543c2dba",
+    "images": [],
+    "inputs": [],
+    "lyrics": null,
+    "mode": "video",
+    "model_id": "fake-video \u00b7 distilled",
+    "notes": "",
+    "options": {
+      "engine": "fake",
+      "fps": 24,
+      "frames": 25,
+      "height": 128,
+      "keep_sound": true,
+      "mode": "text",
+      "quality": "draft",
+      "seconds": 1.0,
+      "seed": 77,
+      "seed_was_random": false,
+      "segments": 1,
+      "sound": "snow crunching",
+      "start": null,
+      "variant": "distilled",
+      "width": 256
+    },
+    "pinned": false,
+    "progress": null,
+    "project_id": null,
+    "prompt": "a fox in the snow",
+    "prompt_ref": null,
+    "purge_at": null,
+    "queue_position": null,
+    "segments": [
+      {
+        "idx": 0,
+        "seconds": 1.042,
+        "status": "done"
+      }
+    ],
+    "started_at": "2026-11-24T16:47:07.838Z",
+    "status": "done",
+    "tags": [],
+    "tracks": [],
+    "vectors": [],
+    "video": {
+      "audio_channels": 2,
+      "audio_rate": 48000,
+      "bytes": 20894,
+      "download_url": "/api/videos/bd3efe9a252a8a63882c3fabe9adf0b0?download=1",
+      "fps": 24.0,
+      "frames": 25,
+      "has_audio": true,
+      "height": 128,
+      "id": "bd3efe9a252a8a63882c3fabe9adf0b0",
+      "note": null,
+      "poster_url": "/api/videos/bd3efe9a252a8a63882c3fabe9adf0b0/poster",
+      "seconds": 1.042,
+      "seed": 77,
+      "thumb_url": "/api/videos/bd3efe9a252a8a63882c3fabe9adf0b0/thumb",
+      "url": "/api/videos/bd3efe9a252a8a63882c3fabe9adf0b0",
+      "width": 256
+    }
+  }
+}
