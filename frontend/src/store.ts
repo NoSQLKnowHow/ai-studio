@@ -52,7 +52,7 @@ export type Action =
   | { type: "runUpsert"; run: Run }
   | { type: "runProgress"; id: string; progress: Progress }
   | { type: "runDeleted"; id: string }
-  | { type: "queue"; running: string | null; positions: Record<string, number>; enlargeWaiting: string[] }
+  | { type: "queue"; running: string | null; positions: Record<string, number>; enlargeWaiting: string[]; paused?: boolean }
   | { type: "connection"; value: Connection }
   | { type: "serverStopping" };
 
@@ -175,7 +175,7 @@ export function reducer(state: State, action: Action): State {
         ? {
           ...state.status,
           queue: {
-            ...state.status.queue, running: action.running, queued: Object.keys(action.positions).length, enlarge_waiting: action.enlargeWaiting,
+            ...state.status.queue, running: action.running, queued: Object.keys(action.positions).length, enlarge_waiting: action.enlargeWaiting, paused: action.paused ?? false,
             order: Object.entries(action.positions).sort((a, b) => a[1] - b[1]).map(([id]) => id), // the waiting runs by place: what tells the Queue panel to look again (§40.5)
           },
         }

@@ -1,7 +1,7 @@
 import { filenameFromDisposition } from "./fourk";
 import { NO_FILTER, filterParams, scopeParams, type Counts, type HistoryFilter, type TabKind } from "./history";
 import type {
-  Capabilities, CreateMusicBody, CreateRunBody, CreateVectorBody, Facets, ImageRun, ModelName, MusicRun, Project, QueueListing, QueueMove, Run, RunsPage, Status, TagCount, UploadResult,
+  Capabilities, CreateMusicBody, CreateRunBody, CreateVectorBody, Facets, ImageRun, ModelName, MusicRun, Project, QueueGroupAnswer, QueueListing, QueueMove, Run, RunsPage, Status, TagCount, UploadResult,
   VectorRecipe, VectorRecipeRequest, VectorRun, WithPromptRef, WithVariation,
 } from "./types";
 
@@ -170,6 +170,12 @@ export const api = {
   status: () => request<Status>("/api/status"),
   queue: () => request<QueueListing>("/api/queue"),
   moveInQueue: (move: QueueMove) => request<QueueListing>("/api/queue/move", { method: "POST", body: JSON.stringify(move) }),
+  // queue smarts (DESIGN.md section 47): each answers with the queue as it is now
+  pauseQueue: () => request<QueueListing>("/api/queue/pause", { method: "POST" }),
+  resumeQueue: () => request<QueueListing>("/api/queue/resume", { method: "POST" }),
+  runNext: (id: string) => request<QueueListing>("/api/queue/run-next", { method: "POST", body: JSON.stringify({ id }) }),
+  groupQueue: () => request<QueueGroupAnswer>("/api/queue/group", { method: "POST" }),
+  setQueueOrder: (ids: string[]) => request<QueueListing>("/api/queue/order", { method: "POST", body: JSON.stringify({ ids }) }),
   // The model is named, so a button on one tab never acts on the other tab's model (DESIGN.md §26.3).
   loadModel: (model: ModelName) => request<Status>("/api/model/load", { method: "POST", body: JSON.stringify({ model }) }),
   unloadModel: (model: ModelName) => request<Status>("/api/model/unload", { method: "POST", body: JSON.stringify({ model }) }),

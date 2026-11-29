@@ -1,34 +1,45 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { ApiError, api } from "../api";
 import { useNarrow } from "../hooks";
-import { applyMove, canStep, kindWords, moveForSlot, movedWords, slotAt, stepMove } from "../queue";
+import { applyMove, applyRunNext, canRunNext, canStep, groupedWords, jobSubWords, kindWords, moveForSlot, movedWords, pausedWords, runningWords, slotAt, stepMove, summaryWords } from "../queue";
 import type { QueueItem, QueueListing, QueueMove, Status } from "../types";
-import { ChevronDownIcon, ChevronUpIcon, GripIcon, LockIcon, QueueIcon } from "./icons";
+import { ChevronDownIcon, ChevronUpIcon, GripIcon, LockIcon, PauseIcon, PlayIcon, QueueIcon, RunNextIcon } from "./icons";
 
 // The Queue (DESIGN.md section 40): one panel, opened from the header, that shows the job that is going and every job that is waiting, from every tab, in the order they will
 // be worked on, and lets a person change that order. The queue is one line for all of them, since one model is in memory at a time, so it is seen as one line.
 //
 // A waiting job that has never started is moved by dragging its grip, or by the arrows beside it. A job that has started (the one that is going, and a reading that has made a
 // part and waits for its next turn) shows a lock and no controls; other jobs can still be put before or after it.
+//
+// Queue smarts (section 47) add, in the same panel: how long each job takes and by when the line is done, Pause and Resume, Run next on each waiting job, and Group by model with a way
+// back. The times come from the server (what the same kind of job took on this machine); the page says them in words and invents none.
 
 /** What the panel says of the queue, and what it does when a job is moved: the listing as the server gave it, a move shown at once and then replaced by the server's answer,
  *  and the words of a refusal. It asks again whenever `signature` changes: the page is told by the server's events when the order, the count or the job that is going changes
  *  (`status.queue`), and a listing of waiting jobs from other tabs, with their words, is the server's to give. */
 function useQueue(signature: string) {
   const [listing, setListing] = useState<QueueListing | null>(null);
+  const [fetchedAt, setFetchedAt] = useState(0); // when the listing came, by this page's clock: the server's times are seconds from then (a clock time is made from them here)
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState("");
+  const [undo, setUndo] = useState<string[] | null>(null); // the order the queue had before Group by model, which the way back puts again
+  const [busy, setBusy] = useState(false);
   const turn = useRef(0); // every ask and every move is a turn; the answer to one that a later turn has overtaken is not shown, since it is older than what is on the screen
+
+  const show = useCallback((next: QueueListing) => {
+    setListing(next);
+    setFetchedAt(Date.now());
+  }, []);
 
   const refresh = useCallback(async () => {
     const mine = ++turn.current;
     try {
       const next = await api.queue();
-      if (mine === turn.current) setListing(next);
+      if (mine === turn.current) show(next);
     } catch (error) {
       if (mine === turn.current) setProblem(error instanceof ApiError ? error.message : "Could not read the queue.");
     }
-  }, []);
+  }, [show]);
 
   useEffect(() => {
     void refresh();
@@ -41,14 +52,51 @@ function useQueue(signature: string) {
     try {
       const answer = await api.moveInQueue(request);
       setSaid(movedWords(answer.queued, request.id) ?? "");
-      if (mine === turn.current) setListing(answer);
+      if (mine === turn.current) show(answer);
     } catch (error) {
       setProblem(error instanceof ApiError ? error.message : "Could not move the job.");
       if (mine === turn.current) void refresh(); // put back what the server has, which is not what was just shown
     }
-  }, [refresh]);
+  }, [refresh, show]);
 
-  return { listing, problem, said, move };
+  /** One of the queue's own actions (Pause, Resume, Run next, Group by model, the way back): done by the server, which answers with the queue as it is; a refusal is said in the
+   *  server's words and the queue is read again. Returns the answer, or null when it was refused. */
+  const act = useCallback(async <T extends QueueListing>(call: () => Promise<T>, words: (answer: T) => string): Promise<T | null> => {
+    const mine = ++turn.current;
+    setProblem(null);
+    setBusy(true);
+    try {
+      const answer = await call();
+      setSaid(words(answer));
+      if (mine === turn.current) show(answer);
+      return answer;
+    } catch (error) {
+      setProblem(error instanceof ApiError ? error.message : "That did not work.");
+      if (mine === turn.current) void refresh();
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }, [refresh, show]);
+
+  const pause = useCallback(() => void act(() => api.pauseQueue(), () => "The queue is paused."), [act]);
+  const resume = useCallback(() => void act(() => api.resumeQueue(), () => "The queue is running again."), [act]);
+  const runNext = useCallback((id: string) => {
+    setListing((current) => (current ? { ...current, queued: applyRunNext(current.queued, id) } : current)); // at once; the server's answer replaces it
+    void act(() => api.runNext(id), (answer) => movedWords(answer.queued, id) ?? "");
+  }, [act]);
+  const group = useCallback(async () => {
+    const answer = await act(() => api.groupQueue(), (a) => groupedWords(a.grouped));
+    setUndo(answer?.grouped.changed ? answer.grouped.previous_order : null);
+  }, [act]);
+  const undoGroup = useCallback(async () => {
+    if (!undo) return;
+    const ids = undo;
+    setUndo(null);
+    await act(() => api.setQueueOrder(ids), () => "Put the queue back as it was.");
+  }, [act, undo]);
+
+  return { listing, fetchedAt, problem, said, move, busy, undo, pause, resume, runNext, group, undoGroup };
 }
 
 /** Dragging a job by its grip. It listens on the window while a drag is under way, so that it follows the pointer wherever it goes, and works the same for a mouse, a pen and a
@@ -101,7 +149,7 @@ function useRowDrag(list: RefObject<HTMLOListElement | null>, items: readonly Qu
 }
 
 function QueuePanel({ signature }: { signature: string }) {
-  const { listing, problem, said, move } = useQueue(signature);
+  const { listing, fetchedAt, problem, said, move, busy, undo, pause, resume, runNext, group, undoGroup } = useQueue(signature);
   const list = useRef<HTMLOListElement>(null);
   const items = listing?.queued ?? [];
   const drag = useRowDrag(list, items, (request) => void move(request));
@@ -128,15 +176,31 @@ function QueuePanel({ signature }: { signature: string }) {
   };
 
   const running = listing?.running ?? null;
+  const paused = listing?.paused === true;
+  const pausedLine = listing ? pausedWords(listing) : null;
+  const runningLine = runningWords(running);
   return (
     <div id="queue-details" className="pill-panel queue-panel" role="region" aria-label="Queue">
       <p className="pill-panel-title">Queue</p>
+      {listing && <p className="queue-summary" data-note="queue-summary">{summaryWords(listing, fetchedAt)}</p>}
+      {listing && (
+        <div className="queue-actions">
+          <button type="button" className="button queue-action" data-action={paused ? "resume" : "pause"} disabled={busy} onClick={paused ? resume : pause}>
+            {paused ? <PlayIcon /> : <PauseIcon />} {paused ? "Resume" : "Pause"}
+          </button>
+          <button type="button" className="button queue-action" data-action="group" disabled={busy || items.length < 2} onClick={() => void group()}
+            title="Put the waiting jobs that need the same model next to each other, so that the model changes less often">Group by model</button>
+          {undo && <button type="button" className="button queue-action" data-action="undo-group" disabled={busy} onClick={() => void undoGroup()}>Undo grouping</button>}
+        </div>
+      )}
+      {pausedLine && <p className="queue-paused" data-note="paused">{pausedLine}</p>}
       {running && (
         <div className="queue-now">
           <span className="queue-grip queue-lock" title="This job is going, so it cannot be moved"><LockIcon /></span>
           <span className="queue-kind">{kindWords(running.kind)}</span>
           <span className="queue-title" title={running.title}>{running.title}</span>
           <span className="badge badge-running">Now</span>
+          {runningLine && <span className="queue-sub" data-note="running-time"><span>{runningLine}</span></span>}
         </div>
       )}
       {listing && items.length === 0 && <p className="hint">{running ? "Nothing is waiting behind it." : "Nothing is going and nothing is waiting."}</p>}
@@ -161,17 +225,30 @@ function QueuePanel({ signature }: { signature: string }) {
                   {item.draft && <span className="badge queue-draft">Draft</span>}
                   {item.movable && (
                     <span className="queue-steps">
+                      {canRunNext(items, index) && (
+                        <button type="button" className="queue-step" data-action="run-next" aria-label={`Run “${item.title}” next`} title="Run next" disabled={busy}
+                          onClick={() => runNext(item.id)}><RunNextIcon /></button>
+                      )}
                       <button type="button" className="queue-step" data-step="up" aria-label={`Move “${item.title}” up`} disabled={!canStep(items, index, -1)}
                         onClick={() => step(index, -1)}><ChevronUpIcon /></button>
                       <button type="button" className="queue-step" data-step="down" aria-label={`Move “${item.title}” down`} disabled={!canStep(items, index, 1)}
                         onClick={() => step(index, 1)}><ChevronDownIcon /></button>
                     </span>
                   )}
+                  {(() => {
+                    const sub = jobSubWords(item, fetchedAt);
+                    return sub.length > 0 ? (
+                      <span className="queue-sub" data-note="job-time">
+                        {/* a space between the parts: the flex container does not show it, and a screen reader (or a copied line) needs it */}
+                        {sub.map((part, n) => <Fragment key={part}>{n > 0 ? " " : null}<span className={part.startsWith("changes the model") ? "queue-change" : undefined}>{part}</span></Fragment>)}
+                      </span>
+                    ) : null;
+                  })()}
                 </li>
               );
             })}
           </ol>
-          <p className="hint">Drag the grip, or use the arrows, to change the order. A job that has started cannot be moved.</p>
+          <p className="hint">Drag the grip, or use the arrows, to change the order; Run next puts a job first. A job that has started cannot be moved. Times are what the same kind of job took on this machine.</p>
         </>
       )}
       {problem && <p className="form-error" role="alert">{problem}</p>}
@@ -200,15 +277,17 @@ export function QueueMenu({ status }: { status: Status | null }) {
 
   const queue = status?.queue;
   const waiting = queue?.queued ?? 0;
-  if (!queue || (!queue.running && waiting === 0 && !open)) return null;
-  // what tells the panel to look again: the job that is going, and the waiting jobs in order (their count where an older server does not send the order)
-  const signature = `${queue.running ?? ""}|${queue.order ? queue.order.join(",") : waiting}`;
+  const paused = queue?.paused === true;
+  // a paused queue is shown even when nothing is going or waiting: a studio that was told to hold must say so
+  if (!queue || (!queue.running && waiting === 0 && !open && !paused)) return null;
+  // what tells the panel to look again: the job that is going, the waiting jobs in order (their count where an older server does not send the order), and whether it is paused
+  const signature = `${queue.running ?? ""}|${queue.order ? queue.order.join(",") : waiting}|${paused ? "paused" : ""}`;
   return (
     <div className="queue-wrap" ref={wrap}>
-      <button type="button" className="button queue-button" aria-expanded={open} aria-controls="queue-details"
-        aria-label={`Queue: ${waiting === 0 ? "nothing waiting" : `${waiting} waiting`}`} onClick={() => setOpen((o) => !o)}>
-        <QueueIcon />
-        {!narrow && <span className="queue-button-label">Queue</span>}
+      <button type="button" className={`button queue-button${paused ? " is-paused" : ""}`} aria-expanded={open} aria-controls="queue-details"
+        aria-label={`Queue: ${paused ? "paused, " : ""}${waiting === 0 ? "nothing waiting" : `${waiting} waiting`}`} onClick={() => setOpen((o) => !o)}>
+        {paused ? <PauseIcon /> : <QueueIcon />}
+        {!narrow && <span className="queue-button-label">{paused ? "Paused" : "Queue"}</span>}
         {waiting > 0 && <span className="queue-count" aria-hidden="true">{waiting}</span>}
       </button>
       {open && <QueuePanel signature={signature} />}

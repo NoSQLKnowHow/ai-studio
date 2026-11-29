@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyMove, canStep, kindWords, moveForSlot, movedWords, slotAt, stepMove } from "./queue";
-import type { QueueItem } from "./types";
+import { aboutWords, applyMove, applyRunNext, canRunNext, canStep, clockText, doneByWords, groupedWords, jobSubWords, kindWords, modelChangeWords, moveForSlot, movedWords, pausedWords, runningWords, slotAt, stepMove, summaryWords } from "./queue";
+import type { QueueItem, QueueListing } from "./types";
 
 // What the Queue panel works out before it asks the server anything (DESIGN.md section 40, criteria 306 to 313). All of it is pure, so it is tried exactly, and the moves are
 // tried against a plain list, for every list up to six jobs and every job and place, since the classic mistake of dragging is one too many or too few.
@@ -158,5 +158,101 @@ describe("movedWords: what a screen reader is told", () => {
   it("says nothing for a job that is not there", () => {
     expect(movedWords(jobs(2), "x")).toBeNull();
     expect(movedWords([], "a")).toBeNull();
+  });
+});
+
+
+// ---------------------------------------------------------------- queue smarts (DESIGN.md section 47): the words and the times
+// A clock is tried in UTC and en-GB, so that the answer does not depend on where the tests run; the page itself leaves both out and says the person's own.
+const NOON = Date.parse("2026-11-29T14:19:00Z");
+const UTC = ["UTC", "en-GB"] as const;
+const listing = (queued: QueueItem[], over: Partial<QueueListing> = {}): QueueListing => ({ running: null, queued, cap: 10, paused: false, total_s: null, model_changes: 0, ...over });
+
+describe("how long and by when", () => {
+  it("says a time as a person would, and nothing where there is none", () => {
+    expect(aboutWords(154)).toBe("about 3 minutes");
+    expect(aboutWords(40)).toBe("about 40 seconds");
+    expect(aboutWords(3900)).toBe("about 1 hour 5 minutes");
+    expect(aboutWords(null)).toBeNull();
+    expect(aboutWords(undefined)).toBeNull();
+  });
+
+  it("says when a job should be done by the page's own clock, from the seconds the server gave", () => {
+    expect(clockText(new Date("2026-11-29T14:20:00Z"), ...UTC)).toBe("14:20");
+    expect(doneByWords(60, NOON, ...UTC)).toBe("done by 14:20");
+    expect(doneByWords(0, NOON, ...UTC)).toBe("done by 14:19");
+    expect(doneByWords(3600, NOON, ...UTC)).toBe("done by 15:19");
+    expect(doneByWords(null, NOON, ...UTC)).toBeNull();  // the first job with no estimate: nothing after it is told
+  });
+
+  it("gives a waiting job's second line: how long, by when, and a model change marked", () => {
+    expect(jobSubWords(job("a", { estimate_s: 154, eta_s: 60, model_change: true }), NOON, ...UTC)).toEqual(["about 3 minutes", "done by 14:20", "changes the model in memory"]);
+    expect(jobSubWords(job("a", { estimate_s: 154, eta_s: null, model_change: false }), NOON, ...UTC)).toEqual(["about 3 minutes"]);  // a time of its own, but nobody can say when it starts
+    expect(jobSubWords(job("a"), NOON, ...UTC)).toEqual([]);  // a job nothing is known of says nothing
+    expect(jobSubWords(job("a", { model_change: true }), NOON, ...UTC)).toEqual(["changes the model in memory"]);
+  });
+
+  it("says what the job that is going has left, or that it is taking longer than the same kind of job did", () => {
+    expect(runningWords(job("r", { estimate_s: 300, remaining_s: 120, elapsed_s: 180 }))).toBe("about 2 minutes left");
+    expect(runningWords(job("r", { estimate_s: 300, remaining_s: 0, elapsed_s: 400 }))).toBe("taking longer than the same kind of job did");
+    expect(runningWords(job("r", { estimate_s: null, remaining_s: null }))).toBeNull();
+    expect(runningWords(job("r"))).toBeNull();
+    expect(runningWords(null)).toBeNull();
+  });
+});
+
+describe("the line at the head of the panel", () => {
+  it("counts the model changes, in the singular and the plural", () => {
+    expect(modelChangeWords(0)).toBe("no model changes");
+    expect(modelChangeWords(1)).toBe("1 model change");
+    expect(modelChangeWords(3)).toBe("3 model changes");
+  });
+
+  it("says how many wait, how long they take in all, by when, and the model changes", () => {
+    const line = summaryWords(listing(jobs(3), { running: job("r", { movable: false }), total_s: 1500, model_changes: 2 }), NOON, ...UTC);
+    expect(line).toBe("3 waiting · about 25 minutes in all · done by 14:44 · 2 model changes");
+  });
+
+  it("says that the time is not known yet, once, where any job's time is not known", () => {
+    expect(summaryWords(listing(jobs(2), { total_s: null, model_changes: 1 }), NOON, ...UTC)).toBe("2 waiting · time not known yet · 1 model change");
+  });
+
+  it("says nothing is waiting, and adds the time only for a job that is going", () => {
+    expect(summaryWords(listing([]), NOON, ...UTC)).toBe("Nothing is waiting");
+    expect(summaryWords(listing([], { running: job("r", { movable: false }), total_s: 120 }), NOON, ...UTC)).toBe("Nothing is waiting · about 2 minutes in all · done by 14:21");
+  });
+
+  it("leaves out the model changes where an older server does not send them", () => {
+    expect(summaryWords({ running: null, queued: jobs(2), cap: 10 }, NOON, ...UTC)).toBe("2 waiting · time not known yet");
+  });
+});
+
+describe("Pause, and what grouping did", () => {
+  it("says what a pause means now: the job going finishes, and then nothing starts", () => {
+    expect(pausedWords(listing([]))).toBeNull();
+    expect(pausedWords(listing([], { paused: true, running: job("r", { movable: false }) }))).toBe("Paused: the job that is going will finish, and then nothing new is started until you resume.");
+    expect(pausedWords(listing([], { paused: true }))).toBe("Paused: nothing is started until you resume. Jobs can still be added, moved and canceled.");
+  });
+
+  it("says what grouping did, and that there was nothing to do", () => {
+    expect(groupedWords({ changed: true, before: 4, after: 1, previous_order: [] })).toBe("Grouped by model: 4 model changes became 1 model change.");
+    expect(groupedWords({ changed: false, before: 1, after: 1, previous_order: [] })).toBe("Already grouped: 1 model change.");
+    expect(groupedWords({ changed: false, before: 0, after: 0, previous_order: [] })).toBe("Nothing to group.");
+  });
+});
+
+describe("Run next", () => {
+  it("is for a job that can be moved and is not first already", () => {
+    const items = [job("a", { position: 1 }), job("b", { position: 2 }), job("c", { position: 3, movable: false })];
+    expect([0, 1, 2].map((i) => canRunNext(items, i))).toEqual([false, true, false]);
+    expect(canRunNext(items, 7)).toBe(false);
+  });
+
+  it("puts the job first and renumbers the places, as the server will", () => {
+    const after = applyRunNext(jobs(4), "c");
+    expect(ids(after)).toBe("cabd");
+    expect(after.map((item) => item.position)).toEqual([1, 2, 3, 4]);
+    expect(ids(applyRunNext(jobs(3), "a"))).toBe("abc");
+    expect(ids(applyRunNext(jobs(3), "nobody"))).toBe("abc");  // a job that is not there changes nothing
   });
 });

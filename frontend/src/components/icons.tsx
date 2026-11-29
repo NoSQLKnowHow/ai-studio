@@ -64,6 +64,8 @@ export const VectorIcon = () => <Icon><path d="M6 18C6 9 12 15 18 6" /><rect x="
 // The Queue panel (DESIGN.md section 40): the button, the grip a job is dragged by, the arrows that move it for a keyboard or a finger, and the lock of a job that has started
 export const QueueIcon = () => <Icon><path d="M4 6h13M4 12h13M4 18h8" /><path d="M19 15l2.5 3-2.5 3" /></Icon>;
 export const ChevronUpIcon = () => <Icon><path d="M6 15l6-6 6 6" /></Icon>;
+// Run next (an arrow up to a line): the queue's own control (DESIGN.md section 47.8); Pause and Resume use the Pause and Play icons the Music tab has
+export const RunNextIcon = () => <Icon><path d="M5 4h14" /><path d="M12 20V9" /><path d="M7 13l5-5 5 5" /></Icon>;
 export const LockIcon = () => <Icon><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></Icon>;
 // a magnifying glass: the icon of the history's search box (DESIGN.md §45.3)
 export const SearchIcon = () => <Icon><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L21 21" /></Icon>;
