@@ -52,8 +52,11 @@ const IMAGES: Keys<VideoLimits["images"]> = { start: true, end: true };
 const ESTIMATE: Keys<VideoEstimateTable> = { points: true, reference_pixels: true, kind: true, source: true, overhead_s: true, buckets: true, history: true };
 const TIMING: Keys<ClipTiming> = { seconds: true, width: true, height: true, fps: true, took: true };
 const QUALITIES: Keys<VideoLimits["qualities"]> = { default: true, offered: true };
-const QUEUE: Keys<QueueListing> = { running: true, queued: true, cap: true };
-const QUEUE_ITEM: Keys<QueueItem> = { id: true, kind: true, title: true, draft: true, movable: true, position: true };
+const QUEUE: Keys<QueueListing> = { running: true, queued: true, cap: true, paused: true, total_s: true, model_changes: true };
+// the job that is going has its own time (`elapsed_s`, `remaining_s`); `eta_s` and `model_change` are a waiting job's (DESIGN.md §47.3)
+const QUEUE_ITEM: Keys<Omit<QueueItem, "eta_s" | "model_change">> = {
+  id: true, kind: true, title: true, draft: true, movable: true, position: true, estimate_s: true, elapsed_s: true, remaining_s: true,
+};
 const COUNTS: Keys<Counts["video"]> = { all: true, kept: true, deleted: true, deleted_items: true };
 
 describe("what the server sends is what the page's types say", () => {

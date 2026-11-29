@@ -57,8 +57,9 @@ export function useEventStream(dispatch: (action: Action) => void, handlers: Han
       source.addEventListener("run.deleted", (e) => dispatch({ type: "runDeleted", id: (parse(e) as { id: string }).id }));
       source.addEventListener("queue.updated", (e) => {
         // `enlarge_waiting` is optional: a server older than 1.12 does not send it
-        const data = parse(e) as { running: string | null; positions: Record<string, number>; enlarge_waiting?: string[] };
-        dispatch({ type: "queue", running: data.running, positions: data.positions, enlargeWaiting: data.enlarge_waiting ?? [] });
+        // `paused` is optional too: a server older than 1.28 does not send it
+        const data = parse(e) as { running: string | null; positions: Record<string, number>; enlarge_waiting?: string[]; paused?: boolean };
+        dispatch({ type: "queue", running: data.running, positions: data.positions, enlargeWaiting: data.enlarge_waiting ?? [], paused: data.paused ?? false });
       });
       // a project was made, renamed or deleted, or a run was filed or taken out: the list (and its counts) is the page's to read again
       source.addEventListener("projects.changed", () => dispatch({ type: "projectsChanged" }));

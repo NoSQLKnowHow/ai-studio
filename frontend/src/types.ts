@@ -30,6 +30,14 @@ export interface RunOptionsSnapshot {
   resolution?: number | null; // Edit: 1024 or 2048; null for Generate
   shape_from?: number | null; // Edit with Size on Auto: the 1-based image the result follows, when one was chosen
   roles?: InputRole[]; // the inputs' roles, in order (Edit)
+  local_edit?: LocalEdit | null; // Edit only: only the region the mask marks was changed (DESIGN.md §48); absent on every other run
+}
+
+/** A local edit as the server records it: which picture of the edit was edited (1-based), and the edge (pixels of that picture beyond the marked line that are the model's, and the fade after). */
+export interface LocalEdit {
+  base: number;
+  grow: number;
+  feather: number;
 }
 
 export interface FullSize {
@@ -507,7 +515,7 @@ export interface Status {
   worker: WorkerStatus;
   // enlarge_waiting: images whose Enlarge is waiting for the GPU (DESIGN.md §28.3); order: the waiting runs in the order they will be worked on, which tells a page that the
   // order changed when nothing else did (§40.5; an older server does not send it)
-  queue: { running: string | null; queued: number; cap: number; enlarge_waiting: string[]; order?: string[] };
+  queue: { running: string | null; queued: number; cap: number; enlarge_waiting: string[]; order?: string[]; paused?: boolean };  // paused: the queue starts nothing new (DESIGN.md §47.5)
   memory: { total_gb?: number; available_gb?: number; min_free_gb: number | null; music_min_free_gb: number | null; video_min_free_gb?: number | null; worker_rss_gb: number | null };
 }
 
@@ -521,12 +529,33 @@ export interface QueueItem {
   draft: boolean;
   movable: boolean;
   position: number | null;
+  // what 1.28 adds (DESIGN.md §47.3); every one is optional, null where nothing made here says: `estimate_s` how long the job takes, `eta_s` for a waiting job the seconds from now at which
+  // it should be done, `model_change` whether it needs a different model from the job before it, and for the job that is going `elapsed_s` and `remaining_s`
+  estimate_s?: number | null;
+  eta_s?: number | null;
+  model_change?: boolean;
+  elapsed_s?: number;
+  remaining_s?: number | null;
 }
-/** `GET /api/queue`, and the answer to a move: the job that is going and the waiting jobs in order. */
+/** `GET /api/queue`, and the answer to every queue action: the job that is going and the waiting jobs in order, whether the queue is paused, the seconds until the line is done
+ *  (null while any job's time is not known) and how many times the model in memory has to change along it (DESIGN.md §47.3). */
 export interface QueueListing {
   running: QueueItem | null;
   queued: QueueItem[];
   cap: number;
+  paused?: boolean;
+  total_s?: number | null;
+  model_changes?: number;
+}
+/** What `POST /api/queue/group` did (§47.7): `previous_order` is what `POST /api/queue/order` puts back. */
+export interface QueueGrouped {
+  changed: boolean;
+  before: number;
+  after: number;
+  previous_order: string[];
+}
+export interface QueueGroupAnswer extends QueueListing {
+  grouped: QueueGrouped;
 }
 /** `POST /api/queue/move`: the waiting job to move, and the waiting job to put it before or after (one of the two). */
 export interface QueueMove {
@@ -699,6 +728,7 @@ export interface Capabilities {
     size: Range & { multiple: number; max_pixels: number };
     draft: { long_side: number; steps: number }; // what a draft may be: its long side in pixels, and its most steps
     input_images: Range; // how many images one edit may use
+    local_edit: { grow: Range & { default: number }; feather: Range & { default: number } }; // a local edit's edge, in pixels of the picture edited (DESIGN.md §48)
     resolutions: number[]; // Edit's 1K / 2K choices (1024, 2048)
     upload_mb: number; // the largest single upload
     edit_warn_units: number; // an edit costing more units than this gets a warning; 0 = never (DESIGN.md §21.4)
@@ -778,6 +808,7 @@ export interface CreateRunBody {
     full?: FullSize;
     resolution?: number; // Edit only
     shape_from?: number; // Edit only, with Size on Auto
+    local_edit?: LocalEdit; // Edit only: change only the region the mask (the last image, role `mask`) marks
   };
 }
 

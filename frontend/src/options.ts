@@ -2,7 +2,7 @@
 // (DESIGN.md §6). Every saved field is validated on its own, so a corrupt or outdated value can
 // only ever reset that one field to its default, never break the page.
 
-import type { Capabilities, CreateRunBody, FullSize, ImageMode, ImageRun, InputRef, Mode, Range, WithVariation } from "./types";
+import type { Capabilities, CreateRunBody, FullSize, ImageMode, ImageRun, InputRef, LocalEdit, Mode, Range, WithVariation } from "./types";
 
 export const OPTIONS_KEY = "studio.options.v1";
 export const PROMPT_KEY = "studio.prompt.v1";
@@ -316,9 +316,9 @@ export function buildRequest(prompt: string, options: Options, caps: Capabilitie
 /** An Edit request (DESIGN.md §21.6): the images in the order shown, the resolution, and either an explicit size or,
  *  with Size on Auto, none, optionally with `shapeFrom` naming the image the result follows (decision #30). A fixed
  *  size is scaled by the scale picker like Generate's. Never a draft, and never a `full` size (Generate only). */
-export function buildEditRequest(prompt: string, options: Options, caps: Capabilities, inputs: InputRef[], shapeFrom: number | null): CreateRunBody {
+export function buildEditRequest(prompt: string, options: Options, caps: Capabilities, inputs: InputRef[], shapeFrom: number | null, localEdit: LocalEdit | null = null): CreateRunBody {
   const edit: Options = { ...options, mode: "edit" };
-  const auto = isAutoSize(edit);
+  const auto = isAutoSize(edit) || localEdit !== null; // a local edit keeps its picture's own shape and size, so the size is never fixed for it (DESIGN.md §48.4)
   const size = auto ? null : resolveSize(edit, caps);
   const supports = caps.supports;
   return {
@@ -335,7 +335,8 @@ export function buildEditRequest(prompt: string, options: Options, caps: Capabil
       cfg_scale: supports.cfg_scale ? options.guidance : null,
       transparent: !!supports.transparent && options.transparent,
       resolution: options.resolution,
-      ...(auto && shapeFrom ? { shape_from: shapeFrom } : {}),
+      ...(auto && shapeFrom && !localEdit ? { shape_from: shapeFrom } : {}),
+      ...(localEdit ? { local_edit: localEdit } : {}),
     },
   };
 }
@@ -485,6 +486,7 @@ export function retryRequest(run: ImageRun): WithVariation<CreateRunBody> {
       ...(o.full ? { full: o.full } : {}), // so the retried run gets its Regenerate larger button too
       ...(o.resolution ? { resolution: o.resolution } : {}),
       ...(o.shape_from ? { shape_from: o.shape_from } : {}),
+      ...(o.local_edit ? { local_edit: o.local_edit } : {}), // a retried local edit is a local edit (its mask is among the inputs, sent again with its role)
     },
   };
 }

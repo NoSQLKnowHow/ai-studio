@@ -549,6 +549,25 @@ describe("editing: the request", () => {
     expect(buildEditRequest("x", edit({ editAspect: "1:1" }), CAPS, inputs, 1).options).not.toHaveProperty("shape_from");
   });
 
+  it("a local edit sends its option, and the picture's own shape: never a fixed size, never the shape of another image (DESIGN.md §48.4)", () => {
+    const local = { base: 1, grow: 8, feather: 12 };
+    const withMask = [...inputs, { upload_id: "m", role: "mask" as const }];
+    expect(buildEditRequest("x", edit(), CAPS, withMask, null, local).options).toMatchObject({ width: null, height: null, local_edit: local });
+    expect(buildEditRequest("x", edit({ editAspect: "1:1" }), CAPS, withMask, null, local).options).toMatchObject({ width: null, height: null }); // a size chosen is not used
+    expect(buildEditRequest("x", edit(), CAPS, withMask, 2, local).options).not.toHaveProperty("shape_from"); // and the shape selector's answer is not sent
+    expect(buildEditRequest("x", edit(), CAPS, inputs, null).options).not.toHaveProperty("local_edit"); // an ordinary edit has none
+    expect(buildEditRequest("x", edit(), CAPS, inputs, null, null).options).not.toHaveProperty("local_edit");
+  });
+
+  it("Retry of a local edit is a local edit, with its mask among the images, sent again with its role", () => {
+    const run = makeRun({ mode: "edit", options: { ...makeRun().options, local_edit: { base: 1, grow: 5, feather: 9 }, resolution: 1024 },
+      inputs: [{ position: 1, role: "reference", id: "p" }, { position: 2, role: "mask", id: "m" }] } as never);
+    const request = retryRequest(run);
+    expect(request.input_images).toEqual([{ image_id: "p", role: "reference" }, { image_id: "m", role: "mask" }]);
+    expect(request.options).toMatchObject({ local_edit: { base: 1, grow: 5, feather: 9 } });
+    expect(retryRequest(makeRun({ mode: "edit", inputs: [] } as never)).options).not.toHaveProperty("local_edit");
+  });
+
   it("with a size chosen, sends it, at the scale chosen", () => {
     const body = buildEditRequest("x", edit({ editAspect: "16:9", scale: 50 }), CAPS, inputs, null);
     expect([body.options.width, body.options.height]).toEqual([1376, 768]);

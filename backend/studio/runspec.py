@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import presets as P
 from . import vector as V
 from .config import Settings
+from .localedit import FEATHER_DEFAULT, FEATHER_MAX, GROW_DEFAULT, GROW_MAX, words_with_hint
 from .video import registry as video_registry
 from .video.options import ONLY_FOR_VIDEO, VideoSpec, check_video
 
@@ -34,6 +35,17 @@ class FullSize(BaseModel):
     steps: int
 
 
+class LocalEditOptions(BaseModel):
+    """A local edit (DESIGN.md §48): only the region marked in the mask changes. `base` is the 1-based place of the picture that is edited among the edit's images (the mask is another of
+    them, with the role `mask`); `grow` is how many pixels beyond the marked line the model's drawing is kept, and `feather` how many more it takes to fade to the original (§48.3)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    base: int = Field(ge=1)
+    grow: int = Field(default=GROW_DEFAULT, ge=0, le=GROW_MAX)
+    feather: int = Field(default=FEATHER_DEFAULT, ge=0, le=FEATHER_MAX)
+
+
 class RunOptions(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
@@ -47,6 +59,7 @@ class RunOptions(BaseModel):
     transparent: bool = False
     resolution: Optional[int] = None  # Edit only: 1024 or 2048, sizes every input and the result (DESIGN.md §21.4)
     shape_from: Optional[int] = None  # Edit only: 1-based number of the image the result's shape follows (Size on Auto)
+    local_edit: Optional[LocalEditOptions] = None  # Edit only: change only the region the mask input marks (DESIGN.md §48)
     draft: bool = False  # a small, quick try of the prompt (DESIGN.md §22.2): limited by the server, runs ahead of the queue
     full: Optional[FullSize] = None  # Generate only: the size and steps this run stands in for (DESIGN.md §23.1)
     duration: Optional[int] = None  # Music only: the most seconds of music to make; the model may stop sooner (DESIGN.md §26.3)
@@ -157,6 +170,7 @@ class ResolvedRun:
     shape_from: Optional[int] = None  # Edit with Size on Auto: the image the result follows, if one was chosen
     draft: bool = False
     full: Optional[FullSize] = None
+    local_edit: Optional[LocalEditOptions] = None  # Edit: only the region the mask marks changes (§48); `effective_prompt` then has the hint for the model
     lyrics: Optional[str] = None  # Music: what the user wrote, None for an instrumental track
     duration: Optional[int] = None  # Music: seconds, an upper bound
     fields: Optional[dict[str, str]] = None  # Music: the page's fields, for Reuse
@@ -231,6 +245,7 @@ class ResolvedRun:
             "roles": [ref.role for ref in self.inputs],
             "draft": self.draft,
             "full": self.full.model_dump() if self.full else None,
+            **({"local_edit": self.local_edit.model_dump()} if self.local_edit else {}),  # only a local edit has it (§48.4): every other run's record is what it always was
         }
 
 
@@ -251,7 +266,7 @@ def _vector_only_errors(sent: set[str]) -> list[tuple[tuple[Any, ...], str]]:
 
 _MUSIC_FIELD_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 # Options that mean something for a picture and nothing for a track: sending one is a mistake the page should hear about.
-_NOT_FOR_MUSIC = ("width", "height", "num_images", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from",
+_NOT_FOR_MUSIC = ("width", "height", "num_images", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "local_edit",
                   "draft", "full")
 
 
@@ -318,7 +333,7 @@ def _resolve_music(req: RunCreate, settings: Settings) -> ResolvedRun:
 
 # Options that mean something for a picture or a track and nothing for a Vector run (DESIGN.md §31.12.5): its size is in millimetres, its guidance and
 # negative text are the studio's own, and the rest belong to Generate, Edit and Music.
-_NOT_FOR_VECTOR = ("width", "height", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "draft", "full", "duration", "tracks",
+_NOT_FOR_VECTOR = ("width", "height", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "local_edit", "draft", "full", "duration", "tracks",
                    "fields")
 
 
@@ -432,6 +447,24 @@ def _resolve_vector(req: RunCreate, settings: Settings) -> ResolvedRun:
         steps=opts.steps, seed=seed, seed_was_random=seed_was_random, num_images=opts.num_images, cfg_scale=V.RECIPE_CFG_SCALE, transparent=False,
         vector=chosen,
     )
+
+
+def _local_edit_errors(local: LocalEditOptions, refs: tuple[InputRef, ...], transparent: bool) -> list[tuple[tuple[Any, ...], str]]:
+    """What is wrong with a local edit's request, without looking at a picture (DESIGN.md §48.4): exactly one mask among the images, a picture to edit that is not the mask, and no
+    transparent result (the mask and the picture's own transparency would both say what is clear). What the mask SAYS (its shape, whether anything is marked) is checked when the run
+    is queued, where the pictures can be read."""
+    errors: list[tuple[tuple[Any, ...], str]] = []
+    masks = [i for i, ref in enumerate(refs) if ref.role == "mask"]
+    if len(masks) != 1:
+        errors.append((("input_images",), "A local edit needs exactly one mask among its images (the part to change, painted white)." if not masks
+                       else f"A local edit takes one mask; this one has {len(masks)}."))
+    if not 1 <= local.base <= len(refs):
+        errors.append((("options", "local_edit", "base"), f"Must be between 1 and the number of images ({len(refs)})."))
+    elif refs[local.base - 1].role == "mask":
+        errors.append((("options", "local_edit", "base"), "The picture to edit can't be the mask."))
+    if transparent:
+        errors.append((("options", "local_edit"), "A local edit can't also ask for a transparent result."))
+    return errors
 
 
 def _variation_errors(req: RunCreate, settings: Settings) -> list[tuple[tuple[Any, ...], str]]:
@@ -591,6 +624,8 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
             errors.append((("options", "resolution"), "Resolution is only used in Edit mode."))
         if opts.shape_from is not None:
             errors.append((("options", "shape_from"), "Following an image's shape is only used in Edit mode."))
+        if opts.local_edit is not None:
+            errors.append((("options", "local_edit"), "A local edit is only used in Edit mode."))
     else:
         cap = settings.max_input_images
         if not refs:
@@ -615,6 +650,8 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
                 errors.append((("options", "shape_from"), f"Must be between 1 and the number of images ({len(refs)})."))
             elif refs and refs[opts.shape_from - 1].role == "mask":
                 errors.append((("options", "shape_from"), "A mask can't set the result's shape; pick one of the pictures."))
+        if opts.local_edit is not None:
+            errors.extend(_local_edit_errors(opts.local_edit, refs, opts.transparent))
 
     if errors:
         raise RunRequestError(errors)
@@ -625,7 +662,7 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
     return ResolvedRun(
         mode=req.mode,
         prompt=prompt,
-        effective_prompt=P.apply_transparent_format(prompt) if opts.transparent else prompt,
+        effective_prompt=(P.apply_transparent_format(prompt) if opts.transparent else words_with_hint(prompt, settings.local_edit_hint) if opts.local_edit else prompt),
         negative_prompt=negative,
         width=width,
         height=height,
@@ -638,6 +675,7 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
         inputs=refs,
         resolution=resolution,
         shape_from=opts.shape_from,
+        local_edit=opts.local_edit,
         draft=opts.draft,
         full=opts.full,
     )

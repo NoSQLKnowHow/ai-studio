@@ -614,7 +614,29 @@ class Database:
 
     def queue_rows(self) -> list[sqlite3.Row]:
         """The waiting runs in the order they will be worked on, with what the Queue panel says of each (DESIGN.md section 40.4)."""
-        return self._all(f"SELECT id, mode, prompt, options_json, hidden, started_at FROM runs WHERE status='queued' ORDER BY {self._queue_order}")
+        return self._all(f"SELECT id, mode, prompt, options_json, hidden, started_at, model_id, steps, width, height, num_images FROM runs WHERE status='queued' ORDER BY {self._queue_order}")
+
+    def finished_timings(self, limit: int = 300) -> list[sqlite3.Row]:
+        """The newest jobs that were made here and how long each took, newest first, for the Queue panel's estimates (DESIGN.md section 47.4). A job is MADE when its status is done; its
+        time is from its start to its end, which is what the person waited, loading the model included. Hidden jobs (a voice sample) and readings are not asked for: nothing is
+        estimated from them."""
+        return self._all(
+            "SELECT mode, model_id, steps, width, height, num_images, options_json, started_at, finished_at FROM runs "
+            "WHERE status='done' AND hidden=0 AND mode IN ('generate','edit','music','vector') AND started_at IS NOT NULL AND finished_at IS NOT NULL "
+            "ORDER BY finished_at DESC, seq DESC LIMIT ?", (int(limit),))
+
+    # ---- small named values kept in the database (the `meta` table): the queue's Pause is one, so that a restart does not forget it (DESIGN.md section 47.5)
+    def meta_get(self, key: str) -> Optional[str]:
+        row = self._one("SELECT value FROM meta WHERE key=?", (key,))
+        return None if row is None else str(row["value"])
+
+    def meta_set(self, key: str, value: Optional[str]) -> None:
+        """Keep `value` under `key`; None forgets it."""
+        with self.tx() as c:
+            if value is None:
+                c.execute("DELETE FROM meta WHERE key=?", (key,))
+            else:
+                c.execute("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
     @staticmethod
     def _is_draft(options_json: Any) -> bool:
@@ -667,6 +689,37 @@ class Database:
             ids.insert(ids.index(target) + (0 if before else 1), run_id)
             if ids != old:  # dropped where it already is: nothing to do
                 self._apply_order(c, ids)
+            return "ok"
+
+    def run_next(self, run_id: str) -> str:
+        """Put a waiting run at the front of the line, before every other waiting run (DESIGN.md section 47.6). Returns 'ok' (also when it is first already: nothing changes),
+        'not_found' or 'not_movable' (not waiting, or has started), as `move_queued` does. The run that is going is not in the line, so this does not stop it."""
+        with self.tx() as c:
+            row = c.execute("SELECT status, started_at FROM runs WHERE id=?", (run_id,)).fetchone()
+            if row is None:
+                return "not_found"
+            if row["status"] != "queued" or row["started_at"] is not None:
+                return "not_movable"
+            old = [r["id"] for r in c.execute(f"SELECT id FROM runs WHERE status='queued' ORDER BY {self._queue_order}").fetchall()]
+            ids = [run_id] + [i for i in old if i != run_id]
+            if ids != old:
+                self._apply_order(c, ids)
+            return "ok"
+
+    def set_queue_order(self, ids: Sequence[str]) -> str:
+        """Make the waiting runs run in exactly the order `ids` (DESIGN.md section 47.7: grouping by model, and the way back from it). The ids must be exactly the runs that are
+        waiting now, or the answer is 'queue_changed' and nothing is done (a run arrived, started or was canceled since the page looked); and a run that has started (a reading that is
+        waiting for its next turn) must keep the place it has, or the answer is 'not_movable': the one rule of moving a run is the same for every way of moving it. Returns 'ok' when the
+        order was set, or already was."""
+        with self.tx() as c:
+            rows = c.execute(f"SELECT id, started_at FROM runs WHERE status='queued' ORDER BY {self._queue_order}").fetchall()
+            old = [r["id"] for r in rows]
+            if len(ids) != len(set(ids)) or set(ids) != set(old):
+                return "queue_changed"
+            if any(old.index(r["id"]) != list(ids).index(r["id"]) for r in rows if r["started_at"] is not None):
+                return "not_movable"
+            if list(ids) != old:
+                self._apply_order(c, list(ids))
             return "ok"
 
     @staticmethod

@@ -6,7 +6,7 @@ import type { ToastAction, ToastKind } from "./hooks";
 import { buildMusicRequest, loadMusicForm, musicProblem, type TabId } from "./music";
 import { optionsProblem, type KeyValueStore, type Options } from "./options";
 import { fillMusic, fillVector } from "./promptUse";
-import { inputRefs, shapeFromForRequest, submitBlock, type TrayItem } from "./tray";
+import { inputRefs, localEditFor, shapeFromForRequest, submitBlock, type TrayItem } from "./tray";
 import type { Capabilities, ImageRun, PromptRunRef, Run } from "./types";
 import { buildVectorRequest, loadVectorForm, vectorProblem } from "./vector";
 
@@ -38,7 +38,7 @@ interface Deps {
   prompt: string;
   setPrompt: (text: string) => void;
   clearProblem: () => void;
-  tray: { items: TrayItem[]; shapeKey: string | null; adoptRun: (run: ImageRun) => void; addFiles: (files: File[]) => unknown };
+  tray: { items: TrayItem[]; cap?: number; shapeKey: string | null; adoptRun: (run: ImageRun) => void; addFiles: (files: File[]) => unknown };
   store: KeyValueStore;
   push: (kind: ToastKind, text: string, action?: ToastAction) => void;
   showTab: (tab: TabId) => void;
@@ -119,10 +119,11 @@ export function usePromptUse(deps: Deps) {
         if (problem) return push("error", `Check the options on the Images tab: ${problem}`);
         const extra: Parameters<typeof promptRun>[5] = { quick };
         if (using.kind === "edit") {
-          const block = submitBlock(tray.items);
+          const block = submitBlock(tray.items, tray.cap);
           if (block) return push("error", block);
           extra.inputs = inputRefs(tray.items);
           extra.shapeFrom = shapeFromForRequest(tray.items, tray.shapeKey);
+          extra.localEdit = localEditFor(tray.items, caps.limits.local_edit); // the region marked in the tray, if one is (DESIGN.md §48)
         }
         const run = await api.createRun(promptRun(using.kind, using.draft.prompt, laid, caps, ref, extra));
         upsert(run);

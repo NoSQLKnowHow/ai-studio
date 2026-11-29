@@ -1,6 +1,6 @@
 import type { AnswerContent, ChatMessage, Detail, DiffRun, Draft, ForKind, Question, ReplyEvent } from "./builderTypes";
 import { AUTO, DEFAULT_GUIDANCE, buildEditRequest, buildRequest, draftRequest, type Options } from "./options";
-import type { Capabilities, CreateRunBody, InputRef, PromptRef, PromptRunRef, WithPromptRef } from "./types";
+import type { Capabilities, CreateRunBody, InputRef, LocalEdit, PromptRef, PromptRunRef, WithPromptRef } from "./types";
 
 // The Prompt builder's rules (DESIGN.md §37), as functions of plain values so that they can be tested without a browser: how chips are chosen, what a reply is doing, which
 // words changed, and what using a prompt in another tab sets. The components only draw what these say.
@@ -220,9 +220,9 @@ export function usedText(applied: string[], box = "prompt"): string {
  *  A quick try is a Draft, within Draft's limits (the studio's own `draftRequest`). Both carry the prompt and version they are made from. For Edit, `inputs` are the tray's pictures. */
 export function promptRun(
   kind: "images" | "edit", text: string, options: Options, caps: Capabilities, ref: PromptRunRef | null,
-  extra: { quick?: boolean; inputs?: InputRef[]; shapeFrom?: number | null } = {},
+  extra: { quick?: boolean; inputs?: InputRef[]; shapeFrom?: number | null; localEdit?: LocalEdit | null } = {},
 ): WithPromptRef<CreateRunBody> {
-  const body = kind === "edit" ? buildEditRequest(text, options, caps, extra.inputs ?? [], extra.shapeFrom ?? null)
+  const body = kind === "edit" ? buildEditRequest(text, options, caps, extra.inputs ?? [], extra.shapeFrom ?? null, extra.localEdit ?? null)
     : extra.quick ? draftRequest(text, options, caps) : buildRequest(text, options, caps);
   return ref ? { ...body, prompt_ref: ref } : body; // a prompt that is not saved has no reference to carry
 }

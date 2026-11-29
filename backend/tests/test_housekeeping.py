@@ -272,8 +272,13 @@ def test_the_sweep_repeats_on_its_interval_and_tells_open_pages(client_factory, 
             c.execute("UPDATE runs SET created_at=? WHERE id=?", (days_ago(45), run["id"]))
         wait_gone(client, run["id"], timeout=10)
         events = []
-        while not sub.queue.empty():
-            events.append(sub.queue.get_nowait())
+        # The sweep publishes `run.deleted` AFTER it has deleted the row, on another thread: a test that looks the moment the row is gone can be a moment early (it was, on a loaded machine).
+        # So it waits for the event, up to a few seconds, and only then says it did not come.
+        deadline = time.monotonic() + 5
+        while ("run.deleted", {"id": run["id"]}) not in events and time.monotonic() < deadline:
+            while not sub.queue.empty():
+                events.append(sub.queue.get_nowait())
+            time.sleep(0.02)
     finally:
         bus.unsubscribe(sub)
     assert ("run.deleted", {"id": run["id"]}) in events

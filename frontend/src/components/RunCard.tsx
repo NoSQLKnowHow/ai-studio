@@ -97,7 +97,8 @@ function Sources({ run, onOpenImage }: { run: ImageRun; onOpenImage: (index: num
       {inputs.map((input, i) => (
         <li key={input.id}>
           <button type="button" className={`source-thumb${input.has_alpha ? " checker" : ""}`} onClick={() => onOpenImage(i)}
-            aria-label={`Open source image ${input.position} of ${inputs.length}`} title={`Source image ${input.position}`}>
+            aria-label={input.role === "mask" ? `Open the mask, image ${input.position} of ${inputs.length}` : `Open source image ${input.position} of ${inputs.length}`}
+            title={input.role === "mask" ? `The mask (image ${input.position}): the white part is what could change` : `Source image ${input.position}`}>
             <img src={input.thumb_url ?? input.url} alt="" loading="lazy" />
             <span className="source-number" aria-hidden="true">{input.position}</span>
           </button>
@@ -140,7 +141,7 @@ export function RunCard({ run, now, workerState, worker, canEdit, making4k, enla
   const long = run.prompt.length > 240;
   const edit = run.mode === "edit";
   const meta = edit
-    ? [`${run.inputs.length} ${run.inputs.length === 1 ? "image" : "images"}`, sizeText(run), resolutionLabel(run.options.resolution ?? 1024), `${run.options.steps} steps`, seedText(run)]
+    ? [`${run.inputs.length} ${run.inputs.length === 1 ? "image" : "images"}`, ...(run.options.local_edit ? ["local edit"] : []), sizeText(run), resolutionLabel(run.options.resolution ?? 1024), `${run.options.steps} steps`, seedText(run)]
     : [sizeText(run), `${run.options.steps} steps`, seedText(run)];
   if (run.options.cfg_scale !== null) meta.push(`guidance ${run.options.cfg_scale}`);
   const took = run.status === "done" ? duration(run.started_at, run.finished_at) : null;

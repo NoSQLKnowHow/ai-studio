@@ -242,3 +242,66 @@ describe("the cost hint", () => {
     expect(editCost(0, 2048, 8)).toMatchObject({ units: 0, heavy: false });
   });
 });
+
+// ------------------------------------------------------------------ a region marked on a picture, for a local edit (DESIGN.md §48.5, criteria 521 to 526)
+import { localEditFor, maskCount, maskWords, maskedItem, type TrayMask } from "./tray";
+
+const LIMITS = { grow: { min: 0, max: 64, default: 8 }, feather: { min: 0, max: 64, default: 12 } };
+const region = (over: Partial<TrayMask> = {}): TrayMask => ({
+  history: { ops: [], undone: [] }, base: null, work: { width: 100, height: 80 }, edge: "soft", share: 0.25, state: "ready", ref: { upload_id: "up-mask" }, url: "blob:mask", fromRun: false, ...over,
+});
+
+describe("a region on a picture", () => {
+  it("is found on the one picture that has it and counts as one image", () => {
+    const items = [item("a"), item("b", { mask: region() }), item("c")];
+    expect(maskedItem(items)?.key).toBe("b");
+    expect(maskCount(items)).toBe(1);
+    expect(maskedItem(tray("abc"))).toBeUndefined();
+    expect(maskCount(tray("abc"))).toBe(0);
+  });
+
+  it("is sent last, with the role mask, after every picture, whatever picture it was marked on", () => {
+    const items = [item("a", { mask: region() }), item("b")];
+    expect(inputRefs(items)).toEqual([{ upload_id: "up-a" }, { upload_id: "up-b" }, { upload_id: "up-mask", role: "mask" }]);
+    expect(inputRefs(tray("ab"))).toEqual([{ upload_id: "up-a" }, { upload_id: "up-b" }]); // no region: as it always was
+  });
+
+  it("is not sent while it is still going up", () => {
+    expect(inputRefs([item("a", { mask: region({ state: "uploading", ref: null }) })])).toEqual([{ upload_id: "up-a" }]);
+  });
+
+  it("takes a place from the cap, in what can still be added and in what can be sent", () => {
+    expect(room(tray("ab"), 4)).toBe(2);
+    expect(room([item("a", { mask: region() }), item("b")], 4)).toBe(1);
+    expect(room([...tray("abc"), item("d", { mask: region() })], 4)).toBe(0);
+    expect(submitBlock([...tray("abc"), item("d", { mask: region() })], 4)).toMatch(/at most 4 images and the mask counts as one/);
+    expect(submitBlock([...tray("abc"), item("d")], 4)).toBeNull(); // four pictures and no region fit
+    expect(submitBlock([...tray("ab"), item("c", { mask: region() })], 4)).toBeNull();
+    expect(submitBlock([...tray("abcd")], undefined)).toBeNull(); // the cap is checked when it is given
+  });
+
+  it("holds Generate while it goes up, and says so", () => {
+    expect(submitBlock([item("a", { mask: region({ state: "uploading", ref: null }) })], 4)).toBe("Waiting for the mask to finish uploading.");
+    expect(submitBlock([item("a", { mask: region() })], 4)).toBeNull();
+  });
+
+  it("makes the option of the request from the picture it was marked on: its place and the edge for its size", () => {
+    const items = [item("a"), item("b", { width: 2752, height: 1536, mask: region({ edge: "soft" }) })];
+    expect(localEditFor(items, LIMITS)).toEqual({ base: 2, grow: 22, feather: 32 }) // 2752 / 128 = 21.5, 2752 / 85 = 32.4;
+    expect(localEditFor([item("a", { width: 1024, height: 768, mask: region({ edge: "hard" }) })], LIMITS)).toEqual({ base: 1, grow: 2, feather: 0 });
+  });
+
+  it("has no option when nothing is marked, the limits are not known, or the picture's size is not known yet", () => {
+    expect(localEditFor(tray("ab"), LIMITS)).toBeNull();
+    expect(localEditFor([item("a", { mask: region() })], undefined)).toBeNull();
+    expect(localEditFor([item("a", { width: null, height: null, mask: region() })], LIMITS)).toBeNull();
+  });
+
+  it("is told in words, with how much is marked when that is known", () => {
+    expect(maskWords(null)).toBeNull();
+    expect(maskWords(region({ share: 0.256 }))).toBe("region marked (26%)");
+    expect(maskWords(region({ share: 0.004 }))).toBe("region marked (under 1%)");
+    expect(maskWords(region({ share: null }))).toBe("region marked");
+    expect(maskWords(region({ state: "uploading", share: 0.5 }))).toBe("region marked (50%), uploading");
+  });
+});

@@ -55,6 +55,15 @@ describe("run list reducer", () => {
     expect(reducer(moved, { type: "queue", running: null, positions: {}, enlargeWaiting: [] }).status?.queue.order).toEqual([]);
   });
 
+  it("keeps whether the queue is paused from the queue event, and takes it as not paused where the server sends none (DESIGN.md §47.5)", () => {
+    const state = withRuns(makeRun({ id: "q1", status: "queued" }));
+    const paused = reducer(state, { type: "queue", running: null, positions: { q1: 1 }, enlargeWaiting: [], paused: true });
+    expect(paused.status?.queue.paused).toBe(true);
+    // a later event that says it is running again clears it, and so does one from a server older than 1.28, which sends nothing
+    expect(reducer(paused, { type: "queue", running: null, positions: { q1: 1 }, enlargeWaiting: [], paused: false }).status?.queue.paused).toBe(false);
+    expect(reducer(paused, { type: "queue", running: null, positions: { q1: 1 }, enlargeWaiting: [] }).status?.queue.paused).toBe(false);
+  });
+
   it("keeps the images whose Enlarge is waiting for the GPU, and clears them when the queue event says none is (DESIGN.md §28.3)", () => {
     const state = withRuns(makeRun({ id: "r0", status: "running" }));
     const waiting = reducer(state, { type: "queue", running: "r0", positions: {}, enlargeWaiting: ["img1", "img2"] });

@@ -40,6 +40,7 @@ from . import fourk as fourk_mod
 from . import vector as vector_mod
 from .fourk import NotEligible
 from . import inputs as inputs_mod
+from . import localedit
 from .jobs import (
     ImageNotFound, InputStorageError, JobManager, ModelRefused, PictureConflict, ProjectNameTaken, ProjectNotFound, PromptRefRefused, QueueFull, QueueMoveRefused, RunAlwaysKept, RunConflict, RunNotFound,
     VariationRefused,
@@ -120,6 +121,20 @@ class QueueMove(BaseModel):
     id: str
     before: Optional[str] = None
     after: Optional[str] = None
+
+
+class QueueRunNext(BaseModel):
+    """The waiting run to put at the front of the line (DESIGN.md section 47.6)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    id: str
+
+
+class QueueOrder(BaseModel):
+    """The exact order the waiting runs are to be worked in (section 47.7): the way back from grouping by model. The ids must be exactly the runs that are waiting."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    ids: list[str] = Field(max_length=1000)
 
 
 class ProjectBody(BaseModel):
@@ -293,6 +308,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "limits": {
                 "prompt_chars": settings.max_prompt_chars,
                 "input_images": {"min": 1, "max": settings.max_input_images},
+                # a local edit (DESIGN.md §48): the edge's limits and defaults, so that the page's controls say the same numbers as the server's checks
+                "local_edit": {"grow": {"min": 0, "max": localedit.GROW_MAX, "default": localedit.GROW_DEFAULT},
+                               "feather": {"min": 0, "max": localedit.FEATHER_MAX, "default": localedit.FEATHER_DEFAULT}},
                 "draft": {"long_side": settings.draft_size, "steps": settings.draft_steps},
                 "edit_warn_units": settings.edit_warn_units,
                 "bin_days": settings.bin_days,
@@ -654,6 +672,58 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             return _error(422, "That is not the id of a job.", "invalid")
         try:
             await jobs_of(request).move_queued(body.id, body.before, body.after)
+        except QueueMoveRefused as exc:
+            return _error(exc.status, str(exc), exc.code)
+        return jobs_of(request).queue_listing()
+
+    # ---- queue smarts (DESIGN.md section 47): every one answers with the queue as it is now
+    @app.post("/api/queue/pause")
+    async def pause_queue(request: Request) -> Any:
+        """Stop starting new jobs once the one that is going is done. The queue still takes jobs, moves and cancels them; they wait. Kept over a restart."""
+        jobs_of(request).set_queue_paused(True)
+        return jobs_of(request).queue_listing()
+
+    @app.post("/api/queue/resume")
+    async def resume_queue(request: Request) -> Any:
+        """Start taking jobs again, from the front of the line."""
+        jobs_of(request).set_queue_paused(False)
+        return jobs_of(request).queue_listing()
+
+    @app.post("/api/queue/run-next")
+    async def run_next_in_queue(body: QueueRunNext, request: Request) -> Any:
+        """Put a waiting run at the front of the line (before every other waiting run; the job that is going is not interrupted). 409 `not_movable` for a run that has started, 404 for
+        no such run. A run that is first already is left as it is."""
+        try:
+            check_id(body.id)
+        except StorageError:
+            return _error(404, "Run not found.", "not_found")
+        try:
+            await jobs_of(request).run_next(body.id)
+        except QueueMoveRefused as exc:
+            return _error(exc.status, str(exc), exc.code)
+        return jobs_of(request).queue_listing()
+
+    @app.post("/api/queue/group")
+    async def group_queue(request: Request) -> Any:
+        """Put the waiting jobs that need the same model next to each other, so that fewer model changes happen. Never makes a queue worse. The answer is the queue, and `grouped`:
+        whether anything changed, the model changes before and after, and the order it had (for `POST /api/queue/order`, the way back)."""
+        try:
+            grouped = await jobs_of(request).group_queue()
+        except QueueMoveRefused as exc:
+            return _error(exc.status, str(exc), exc.code)
+        return {**jobs_of(request).queue_listing(), "grouped": grouped}
+
+    @app.post("/api/queue/order")
+    async def set_queue_order(body: QueueOrder, request: Request) -> Any:
+        """Make the waiting jobs run in exactly this order. 409 `queue_changed` when the ids are not exactly the jobs that are waiting now, 409 `not_movable` when a job that has
+        started would be moved, 422 for an id that is not one."""
+        try:
+            for run_id in body.ids:
+                check_id(run_id)
+        except StorageError:
+            return _error(422, "That is not the id of a job.", "invalid")
+        try:
+            await jobs_of(request).set_queue_order(body.ids)
         except QueueMoveRefused as exc:
             return _error(exc.status, str(exc), exc.code)
         return jobs_of(request).queue_listing()

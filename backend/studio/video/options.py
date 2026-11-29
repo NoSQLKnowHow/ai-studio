@@ -136,7 +136,7 @@ def check_video(*, prompt: str, sent: set[str], opts: Any, pictures: int, info: 
     if opts.seed is not None and not 0 <= opts.seed <= P.SEED_MAX:
         errors.append((("options", "seed"), f"Must be between 0 and {P.SEED_MAX}.", "value_error"))
     # options that mean something for a picture and nothing for a clip
-    for name in ("steps", "num_images", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "draft", "full", "duration", "tracks", "fields"):
+    for name in ("steps", "num_images", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "local_edit", "draft", "full", "duration", "tracks", "fields"):
         if name in sent:
             errors.append((("options", name), "Not used for video.", "value_error"))
 

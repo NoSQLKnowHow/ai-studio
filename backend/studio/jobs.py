@@ -33,7 +33,10 @@ from .projects import normalize_name
 from .runspec import ResolvedRun, RunRequestError
 from .speech import registry as speech_registry
 from .speech.service import ReadingRefused, ReadingSpec, SpeechService
-from .video import VIDEO, registry as video_registry
+from . import localedit
+from .queueplan import Finished, Slot, Waiting, count_model_changes, estimate_run, group_by_model, schedule
+from .video import VIDEO, registry as video_registry, video_limits
+from .video.estimate import estimate_clip
 from .video.job import CLIP_NAME
 from .video.service import VideoRefused, VideoService
 from .pipelines.base import PipelineError
@@ -95,6 +98,9 @@ class VariationRefused(Exception):
 
 class RunConflict(Exception):
     pass
+
+
+QUEUE_PAUSED_KEY = "queue_paused"  # the `meta` row that remembers Pause across a restart (DESIGN.md section 47.5)
 
 
 class QueueMoveRefused(Exception):
@@ -189,6 +195,8 @@ class JobManager:
         self._video_check_task: Optional[asyncio.Task] = None  # the check the person asked for again (`recheck_video`), while it runs
         self._video_check_at: float = -1e9  # when it was last asked for, on the monotonic clock, for the rate limit
         self._unload_at: Optional[float] = None
+        # Pause (DESIGN.md section 47.5): while it is on, the loop starts no new job; the one that is going finishes. Kept in the database, so a restart does not forget it.
+        self._queue_paused: bool = self.db.meta_get(QUEUE_PAUSED_KEY) == "1"
         # Starting and stopping the worker process happen one at a time: a run starting it, a Load, an Unload and the
         # idle timeout. Without this a click could meet a worker that is half stopped (DESIGN.md §25.3).
         self._lifecycle = asyncio.Lock()
@@ -293,7 +301,7 @@ class JobManager:
             # enlarge_waiting: the pictures whose Enlarge is queued behind the run that is going; the page shows "Waiting…" on them
             # order: the waiting runs in the order they will be worked on, so that a page can tell that the order changed when nothing else did (DESIGN.md section 40.5)
             "queue": {"running": self._current, "queued": self.db.count_queued(), "cap": self.settings.queue_cap,
-                      "enlarge_waiting": list(self._enlarge_waiting), "order": self.db.queued_ids()},
+                      "enlarge_waiting": list(self._enlarge_waiting), "order": self.db.queued_ids(), "paused": self._queue_paused},
             "memory": self.memory_status(),
         }
 
@@ -408,11 +416,115 @@ class JobManager:
         return {"id": row["id"], "kind": "voice" if hidden else self._QUEUE_KINDS.get(row["mode"], "image"), "title": title or "(no words)",
                 "draft": bool(options.get("draft")) and not hidden, "movable": position is not None and row["started_at"] is None, "position": position}
 
+    def _history(self) -> list[Finished]:
+        """The jobs made here, newest first, as the estimates are worked out from them (DESIGN.md section 47.4)."""
+        found = []
+        for row in self.db.finished_timings():
+            try:
+                took = (parse_ts(row["finished_at"]) - parse_ts(row["started_at"])).total_seconds()
+                options = json.loads(row["options_json"]) if row["options_json"] else {}
+            except (KeyError, TypeError, ValueError):
+                continue
+            if took > 0:
+                found.append(Finished(row["mode"], row["model_id"], row["steps"] or 0, row["width"] or 0, row["height"] or 0, row["num_images"] or 1, options, took))
+        return found
+
+    def _estimate_of(self, row: sqlite3.Row, history: list[Finished], clip_table: Optional[dict[str, Any]]) -> Optional[float]:
+        """About how many seconds this job will be busy, or None (`queueplan.estimate_run`). A clip is worked out by the video engine's rule, at the size the program makes."""
+        options = json.loads(row["options_json"]) if row["options_json"] else {}
+
+        def clip(opts: Any) -> Optional[float]:
+            if clip_table is None:
+                return None
+            try:
+                width, height = self.video.info().make_size(int(opts["width"]), int(opts["height"]))
+                found = estimate_clip(clip_table, float(opts["seconds"]), width, height, float(opts.get("fps") or 24))
+            except (KeyError, TypeError, ValueError):
+                return None
+            return None if found is None else found[0]
+
+        job = Waiting(row["id"], row["mode"], row["model_id"] or "", row["steps"] or 0, row["width"] or 0, row["height"] or 0, row["num_images"] or 1, options, bool(row["hidden"]))
+        return estimate_run(job, history, music_default_seconds=float(P.MUSIC_DEFAULT_SECONDS), video=clip)
+
+    def _loaded_key(self) -> Optional[str]:
+        """The model key of the worker that is in memory, or None."""
+        return self._model if self._worker.alive() else None
+
     def queue_listing(self) -> dict[str, Any]:
-        """The run that is going and the waiting runs in order, for the Queue panel (`GET /api/queue`, DESIGN.md section 40.4)."""
+        """The run that is going and the waiting runs in order, for the Queue panel (`GET /api/queue`, DESIGN.md section 40.4), with what 1.28 adds (section 47.3): for each job how long it
+        should take (`estimate_s`, None when nothing made here says), for a waiting job when it should be done (`eta_s`, seconds from now, None from the first job with no estimate)
+        and whether it needs a different model from the job before it (`model_change`), and for the line `paused`, `total_s` and `model_changes`."""
         running = self.db.get_run(self._current) if self._current else None
-        return {"running": self._queue_item(running, None) if running is not None and running["status"] == "running" else None,
-                "queued": [self._queue_item(row, place) for place, row in enumerate(self.db.queue_rows(), 1)], "cap": self.settings.queue_cap}
+        going = running is not None and running["status"] == "running"
+        rows = self.db.queue_rows()
+        history = self._history()
+        wants_clips = going and running["mode"] == VIDEO or any(row["mode"] == VIDEO for row in rows)
+        clip_table = video_limits(self.settings, self.video.info(), self.video.timings())["estimate"] if wants_clips else None
+        running_item: Optional[dict[str, Any]] = None
+        running_remaining: Optional[float] = None
+        running_key: Optional[str] = None
+        if going:
+            estimate = self._estimate_of(running, history, clip_table)
+            elapsed = max(0.0, time.time() - parse_ts(running["started_at"]).timestamp()) if running["started_at"] else 0.0
+            running_remaining = None if estimate is None else round(max(0.0, estimate - elapsed), 1)
+            running_key = self._kind_of(running)
+            running_item = {**self._queue_item(running, None), "estimate_s": None if estimate is None else round(estimate, 1), "elapsed_s": round(elapsed, 1), "remaining_s": running_remaining}
+        slots = [Slot(row["id"], self._kind_of(row), self._estimate_of(row, history, clip_table)) for row in rows]
+        plan = schedule(slots, running_remaining_s=running_remaining, running_key=running_key, loaded_key=self._loaded_key())
+        queued = []
+        for place, (row, slot, timing) in enumerate(zip(rows, slots, plan["jobs"]), 1):
+            queued.append({**self._queue_item(row, place), "estimate_s": None if slot.estimate_s is None else round(slot.estimate_s, 1), "eta_s": timing["eta_s"], "model_change": timing["model_change"]})
+        return {"running": running_item, "queued": queued, "cap": self.settings.queue_cap, "paused": self._queue_paused, "total_s": plan["total_s"], "model_changes": plan["model_changes"]}
+
+    # ------------------------------------------------------------ Pause, Run next and grouping by model (DESIGN.md section 47)
+    def set_queue_paused(self, paused: bool) -> None:
+        """Pause or resume the queue (section 47.5). Paused, the job that is going finishes and nothing new is started; jobs can still be added, moved and canceled, and wait. Kept in the
+        database, so that a restart keeps it. Every open page is told."""
+        if paused == self._queue_paused:
+            return
+        self._queue_paused = paused
+        self.db.meta_set(QUEUE_PAUSED_KEY, "1" if paused else None)
+        log.info("the queue is %s", "paused" if paused else "resumed")
+        self._publish_queue()
+        self._wakeup.set()  # the loop looks again: a resume starts the next job, and a pause lets an idle loop start its idle clock
+
+    async def run_next(self, run_id: str) -> None:
+        """Put a waiting run at the front of the line (section 47.6). Raises `QueueMoveRefused`."""
+        outcome = await asyncio.to_thread(self.db.run_next, run_id)
+        if outcome == "not_found":
+            raise QueueMoveRefused(404, "not_found", "Run not found.")
+        if outcome == "not_movable":
+            raise QueueMoveRefused(409, "not_movable", "This job has already started or finished, so it can no longer be moved.")
+        self._publish_queue()
+
+    def _current_model_key(self) -> Optional[str]:
+        """The model the next job would find in memory: the one the job that is going needs, else the one that is loaded."""
+        running = self.db.get_run(self._current) if self._current else None
+        return self._kind_of(running) if running is not None and running["status"] == "running" else self._loaded_key()
+
+    async def group_queue(self) -> dict[str, Any]:
+        """Put the waiting jobs that need the same model next to each other (section 47.7). Returns what was done: `changed`, the model changes `before` and `after`, and the order the
+        line had (`previous_order`), which `set_queue_order` puts back. Raises `QueueMoveRefused` when the queue changed while this was working."""
+        rows = await asyncio.to_thread(self.db.queue_rows)
+        order = [(row["id"], self._kind_of(row), row["started_at"] is None) for row in rows]
+        current = self._current_model_key()
+        ids = [item[0] for item in order]
+        keys = {item[0]: item[1] for item in order}
+        grouped = group_by_model(order, current)
+        before, after = count_model_changes([keys[i] for i in ids], current), count_model_changes([keys[i] for i in grouped], current)
+        if grouped != ids:
+            await self.set_queue_order(grouped)
+        return {"changed": grouped != ids, "before": before, "after": after, "previous_order": ids}
+
+    async def set_queue_order(self, ids: list[str]) -> None:
+        """Make the waiting jobs run in exactly this order (section 47.7: the way back from grouping). Raises `QueueMoveRefused`: 409 `queue_changed` when these are not the jobs that
+        are waiting now, 409 `not_movable` when it would move a job that has started."""
+        outcome = await asyncio.to_thread(self.db.set_queue_order, ids)
+        if outcome == "queue_changed":
+            raise QueueMoveRefused(409, "queue_changed", "The queue has changed since you looked: a job arrived, started or was canceled. Look again.")
+        if outcome == "not_movable":
+            raise QueueMoveRefused(409, "not_movable", "A job that has started cannot be moved.")
+        self._publish_queue()
 
     async def move_queued(self, run_id: str, before: Optional[str], after: Optional[str]) -> None:
         """Put a waiting run before or after another (DESIGN.md section 40.2), and tell every open page. Raises `QueueMoveRefused`."""
@@ -499,6 +611,10 @@ class JobManager:
             sources, problems = inputs_mod.resolve_refs(self.db, self.storage, list(run.inputs))
             if problems:
                 raise RunRequestError(problems)
+            if run.local_edit is not None:  # the mask is read now: a mask of another shape or with nothing marked is told at once, not after a wait in the queue (DESIGN.md §48.4)
+                problems = await asyncio.to_thread(self._check_local_edit, run, sources)
+                if problems:
+                    raise RunRequestError(problems)
             if run.mode == "edit":
                 width, height = self._shape_for(run, sources)
             try:
@@ -641,6 +757,52 @@ class JobManager:
         family_id = source["family_id"] or source["id"]
         return family_id, json.dumps({"run_id": link.run_id, "image_id": link.image_id, "how": link.how})
 
+    def _check_local_edit(self, run: ResolvedRun, sources: list[inputs_mod.SourceImage]) -> list[tuple[tuple[Any, ...], str]]:
+        """What is wrong with the mask of a local edit, in words for the field (DESIGN.md §48.4): not the shape of the picture it is for, nothing marked, or not a picture."""
+        assert run.local_edit is not None  # (`runspec` has checked that there is exactly one mask and that the picture to edit is not it)
+        base = sources[run.local_edit.base - 1]
+        mask = next(src for src in sources if src.role == "mask")
+        where = ("input_images", mask.position - 1)
+        try:
+            localedit.check_mask_file(self.storage.abs(mask.row["path"]), (int(base.row["width"]), int(base.row["height"])))
+        except localedit.MaskError as exc:
+            return [(where, f"Image {mask.position} is the mask. {exc}")]
+        except OSError:
+            return [(where, f"Image {mask.position} is the mask, and it could not be read as a picture.")]
+        return []
+
+    @staticmethod
+    def _local_edit_of(row: sqlite3.Row) -> Optional[dict[str, Any]]:
+        """A run's local edit (`base`, `grow`, `feather`), or None for any other run."""
+        if row["mode"] != "edit" or not row["options_json"]:
+            return None
+        return json.loads(row["options_json"]).get("local_edit") or None
+
+    def _marked_path(self, run_id: str) -> Path:
+        """Where the picture the model is sent for a local edit is kept: with the run's own copies of its pictures, and removed with them."""
+        return self.storage.run_inputs_dir(run_id) / "marked.png"
+
+    def _prepare_marked(self, row: sqlite3.Row, local: dict[str, Any]) -> None:
+        """Make the marked picture of a local edit from the run's own copies of the picture and the mask. Raises ValueError (the run fails, in words)."""
+        inputs = self.db.inputs_for_runs([row["id"]])[row["id"]]
+        base = next((item for item in inputs if item["position"] == local["base"]), None)
+        mask = next((item for item in inputs if item["role"] == "mask"), None)
+        if base is None or mask is None:
+            raise ValueError("The picture or the mask of this local edit is missing.")
+        try:
+            localedit.prepare_marked_file(self.storage.abs(base["path"]), self.storage.abs(mask["path"]), self._marked_path(row["id"]))
+        except (OSError, localedit.MaskError) as exc:
+            raise ValueError(f"The picture to edit could not be prepared: {exc}") from exc
+
+    def _compose_local(self, row: sqlite3.Row, local: dict[str, Any], answer: Path) -> None:
+        """Put the model's answer back over the original through the mask (`localedit.compose_file`), so that only the marked region is the model's (DESIGN.md §48.3)."""
+        inputs = self.db.inputs_for_runs([row["id"]])[row["id"]]
+        base = next((item for item in inputs if item["position"] == local["base"]), None)
+        mask = next((item for item in inputs if item["role"] == "mask"), None)
+        if base is None or mask is None:
+            raise ValueError("The picture or the mask of this local edit is missing.")  # (a StopIteration raised in a thread would be a worse message)
+        localedit.compose_file(self.storage.abs(base["path"]), self.storage.abs(mask["path"]), answer, int(local["grow"]), int(local["feather"]))
+
     @staticmethod
     def _shape_for(run: ResolvedRun, sources: list[inputs_mod.SourceImage]) -> tuple[Optional[int], Optional[int]]:
         """The explicit size for an edit whose Size is Auto but whose result should follow a particular image:
@@ -649,6 +811,8 @@ class JobManager:
         if run.width is not None:
             return run.width, run.height
         follow = run.shape_from
+        if follow is None and run.local_edit is not None:  # a local edit is put back over its own picture, so the result has that picture's shape (DESIGN.md §48.4)
+            follow = run.local_edit.base
         if follow is None and sources[-1].role == "mask":
             follow = max(src.position for src in sources if src.role != "mask")
         if follow is None:
@@ -1154,10 +1318,10 @@ class JobManager:
     # ------------------------------------------------------------ the loop
     async def _loop(self) -> None:
         while True:
-            row = self.db.next_queued()
+            row = None if self._queue_paused else self.db.next_queued()  # Pause: nothing new is started (the job that was going has finished: this is after it)
             if row is None:
                 self._wakeup.clear()
-                if self.db.next_queued() is None:  # re-check after clear: no lost wake-ups
+                if self._queue_paused or self.db.next_queued() is None:  # re-check after clear: no lost wake-ups. Paused is idle: a loaded model is unloaded after the idle timeout
                     await self._wait_while_idle()
                 continue
             try:
@@ -1208,6 +1372,9 @@ class JobManager:
                     return
                 if row["mode"] == VIDEO:  # the start picture, made the clip's own size, goes beside the clip (a picture can be large: not on the event loop)
                     await asyncio.to_thread(self.video.prepare_start, row)
+                local = self._local_edit_of(row)
+                if local is not None:  # a local edit: the model is sent the picture with the region outlined, made now from the run's own copies (DESIGN.md §48.3)
+                    await asyncio.to_thread(self._prepare_marked, row, local)
                 await self._worker.send({"cmd": "run", "job": self._job_for(row)})
             except ValueError as exc:  # a job that cannot be made: a reading whose voice was deleted since it began, a start picture that is gone
                 self._finish(run_id, "failed", str(exc))
@@ -1868,6 +2035,9 @@ class JobManager:
         run_id = row["id"]
         idx = int(event["idx"])
         path = self.storage.accept_worker_image(str(event["path"]), run_id)
+        local = self._local_edit_of(row)
+        if local is not None:  # what the model drew outside the marked region is thrown away: the picture kept is the original with the model's work put in through the mask (§48.3)
+            await asyncio.to_thread(self._compose_local, row, local, path)
         info = await asyncio.to_thread(self.storage.image_info, path)
         thumb = await asyncio.to_thread(self.storage.make_thumbnail, path, run_id, idx)
         self.db.add_image({
@@ -1924,6 +2094,12 @@ class JobManager:
                 "model_id": row["model_id"],
             }
         inputs = self.db.inputs_for_runs([row["id"]])[row["id"]]
+        local = self._local_edit_of(row)
+        if local is not None:
+            # the model never sees the mask: it is sent the picture with the region outlined in place of the picture, and the other pictures as they are (§48.3)
+            paths = [self.storage.rel(self._marked_path(row["id"])) if item["position"] == local["base"] else item["path"] for item in inputs if item["role"] != "mask"]
+        else:
+            paths = [item["path"] for item in inputs]  # relative to the data folder, in the model's order
         return {
             "run_id": row["id"],
             "mode": row["mode"],
@@ -1936,7 +2112,7 @@ class JobManager:
             "seeds": [row["seed"] + i for i in range(row["num_images"])],
             "transparent": bool(row["transparent"]),
             "model_id": row["model_id"],
-            "input_paths": [item["path"] for item in inputs],  # relative to the data folder, in the model's order
+            "input_paths": paths,
             "resolution": json.loads(row["options_json"]).get("resolution"),
         }
 
@@ -1994,6 +2170,7 @@ class JobManager:
             "positions": self.queue_positions(),
             "cap": self.settings.queue_cap,
             "enlarge_waiting": list(self._enlarge_waiting),  # enlargements waiting for the picture that is being made
+            "paused": self._queue_paused,
         })
 
     def _set_worker_state(self, state: str, detail: Optional[str] = None, hint: Optional[str] = None) -> None:

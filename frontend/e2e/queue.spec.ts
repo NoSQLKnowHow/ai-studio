@@ -214,3 +214,99 @@ test.describe("on a phone", () => {
     expect(await overflow()).toBeLessThanOrEqual(0);
   });
 });
+
+// ---------------------------------------------------------------- queue smarts (DESIGN.md section 47, criteria 501 to 512)
+// The e2e server is shared by every spec, so a test that pauses the queue puts it back in a `finally`: a queue left paused would hold every test that comes after it.
+const resume = (page: Page) => page.request.post("/api/queue/resume", { headers: ASK });
+const statusOf = async (page: Page, id: string) => ((await (await page.request.get(`/api/runs/${id}`)).json()) as { status: string }).status;
+
+async function postMusic(page: Page, description: string): Promise<string> {
+  const made = await page.request.post("/api/runs", { headers: ASK, data: { mode: "music", prompt: description, options: { duration: 10 } } });
+  expect(made.status()).toBe(201);
+  return ((await made.json()) as { id: string }).id;
+}
+
+test("Pause holds the queue, the header says so, and Resume carries on from the front (criteria 503 to 505)", async ({ page }) => {
+  await page.goto("/");
+  try {
+    const going = await busy(page);
+    const words = unique("held");
+    const heldId = await post(page, words);
+    await queueButton(page).click();
+    await panel(page).getByRole("button", { name: "Pause", exact: true }).click();
+    await expect(panel(page).getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+    await expect(panel(page).locator("[data-note='paused']")).toContainText("the job that is going will finish");
+    await expect(queueButton(page)).toHaveAttribute("aria-label", /paused, 1 waiting/);
+
+    await page.request.post(`/api/runs/${going.id}/cancel`, { headers: ASK });  // the worker is free now; a paused queue must still start nothing
+    await expect.poll(async () => (await queueNow(page)).running).toBeNull();
+    await page.waitForTimeout(1500);
+    expect(await statusOf(page, heldId)).toBe("queued");
+    await expect(panel(page).locator("[data-note='paused']")).toContainText("Paused: nothing is started until you resume");  // the job going was canceled, so the words for "nothing is going"
+
+    await panel(page).getByRole("button", { name: "Resume", exact: true }).click();
+    await expect.poll(() => statusOf(page, heldId), { timeout: 30_000 }).toBe("done");
+    await page.keyboard.press("Escape");   // the button stays while its panel is open, as it always did (§40.4)
+    await expect(queueButton(page)).toHaveCount(0);   // nothing going, nothing waiting, not paused: the button is gone again
+  } finally {
+    await resume(page);
+  }
+});
+
+test("a pause made on one page is seen on another that is open, and a paused queue says so with nothing waiting", async ({ page, browser }) => {
+  await page.goto("/");
+  const other = await (await browser.newContext({ baseURL: page.url() })).newPage();
+  try {
+    await other.goto("/");
+    await expect(queueButton(other)).toHaveCount(0);   // nothing going or waiting: no button
+    await page.request.post("/api/queue/pause", { headers: ASK });
+    await expect(queueButton(other)).toHaveAttribute("aria-label", "Queue: paused, nothing waiting");
+    await expect(queueButton(other)).toContainText("Paused");
+    await resume(page);
+    await expect(queueButton(other)).toHaveCount(0);
+  } finally {
+    await resume(page);
+    await other.context().close();
+  }
+});
+
+test("Run next puts a job first, and Group by model puts the jobs that need the same model together, with a way back (criteria 506 to 509)", async ({ page }) => {
+  await page.goto("/");
+  await busy(page);   // the image model is in use
+  const [m1, i2, m3] = [unique("tune one"), unique("picture two"), unique("tune three")];
+  await postMusic(page, m1);
+  await post(page, i2);
+  await postMusic(page, m3);
+  await queueButton(page).click();
+  await expect(titles(page)).toHaveText([m1, i2, m3]);
+  await expect(panel(page).locator("[data-note='queue-summary']")).toContainText("3 model changes");
+
+  await panel(page).getByRole("button", { name: "Group by model" }).click();
+  await expect(titles(page)).toHaveText([i2, m1, m3]);   // the image model is in use: its job first, then the tunes together
+  await expect(panel(page).locator("[data-note='queue-summary']")).toContainText("1 model change");
+  await expect(panel(page).getByRole("status")).toContainText("3 model changes became 1 model change");
+  await panel(page).getByRole("button", { name: "Undo grouping" }).click();
+  await expect(titles(page)).toHaveText([m1, i2, m3]);
+  await expect(panel(page).getByRole("button", { name: "Undo grouping" })).toHaveCount(0);
+
+  await panel(page).getByRole("button", { name: `Run “${m3}” next` }).click();
+  await expect(titles(page)).toHaveText([m3, m1, i2]);
+  expect((await queueNow(page)).queued.map((item) => item.title)).toEqual([m3, m1, i2]);   // the server agrees: this is the order they will be worked on
+});
+
+test("the panel with its times and its buttons fits a phone 360 px wide, and no row runs out of it", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/");
+  const seed = await post(page, unique("seed"));   // a picture made here, so that the pictures after it have a time
+  await expect.poll(() => statusOf(page, seed), { timeout: 20_000 }).toBe("done");
+  await busy(page);
+  for (const tag of ["a", "b", "c"]) await post(page, longWords(`${tag}-${unique("t")}`));
+  await queueButton(page).click();
+  await expect(panel(page).locator("li[data-row] [data-note='job-time']").first()).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Group by model" })).toBeVisible();
+  await expectRowsInsidePanel(page);
+  const actions = await panel(page).locator(".queue-actions").boundingBox();
+  const outer = await panel(page).boundingBox();
+  expect(actions!.x + actions!.width).toBeLessThanOrEqual(outer!.x + outer!.width + 0.5);
+});

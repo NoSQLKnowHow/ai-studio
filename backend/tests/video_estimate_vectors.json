@@ -1,0 +1,2266 @@
+{
+ "about": "Made by the page's own code (frontend/src/video.ts): what the server's port (backend/studio/video/estimate.py) must give. Read by test_video_estimate.py and videoestimate.test.ts.",
+ "cases": [
+  {
+   "name": "the measured table and no clips made here",
+   "table": {
+    "points": [
+     [
+      0,
+      45
+     ],
+     [
+      5,
+      154
+     ],
+     [
+      10,
+      293
+     ],
+     [
+      20,
+      604
+     ],
+     [
+      30,
+      1036
+     ]
+    ],
+    "reference_pixels": 901120,
+    "kind": "measured",
+    "source": "a measured table",
+    "overhead_s": 45,
+    "buckets": [
+     5,
+     10,
+     20,
+     30
+    ],
+    "history": []
+   },
+   "queries": [
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 154,
+     "work_seconds": 109,
+     "from_history": null,
+     "clip": {
+      "seconds": 154,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": null,
+     "clip": {
+      "seconds": 293,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 7.5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 223.5,
+     "work_seconds": 178.5,
+     "from_history": null,
+     "clip": {
+      "seconds": 223.5,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 30,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1036,
+     "work_seconds": 991,
+     "from_history": null,
+     "clip": {
+      "seconds": 1036,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 45,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1684,
+     "work_seconds": 1639,
+     "from_history": null,
+     "clip": {
+      "seconds": 1684,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 0,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 1,
+     "width": 512,
+     "height": 320,
+     "fps": 24,
+     "estimate_seconds": 48.96363636363636,
+     "work_seconds": 3.963636363636361,
+     "from_history": null,
+     "clip": {
+      "seconds": 48.96363636363636,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 297.6818181818182,
+     "work_seconds": 252.6818181818182,
+     "from_history": null,
+     "clip": {
+      "seconds": 297.6818181818182,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 832,
+     "fps": 24,
+     "estimate_seconds": 238.22727272727272,
+     "work_seconds": 193.22727272727272,
+     "from_history": null,
+     "clip": {
+      "seconds": 238.22727272727272,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1024,
+     "height": 576,
+     "fps": 24,
+     "estimate_seconds": 207.3272727272727,
+     "work_seconds": 162.3272727272727,
+     "from_history": null,
+     "clip": {
+      "seconds": 207.3272727272727,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 48,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": null,
+     "clip": {
+      "seconds": 293,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 12,
+     "estimate_seconds": 99.5,
+     "work_seconds": 54.5,
+     "from_history": null,
+     "clip": {
+      "seconds": 99.5,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 20,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 1340.8636363636365,
+     "work_seconds": 1295.8636363636365,
+     "from_history": null,
+     "clip": {
+      "seconds": 1340.8636363636365,
+      "from": "table"
+     }
+    }
+   ]
+  },
+  {
+   "name": "one clip of 5 s",
+   "table": {
+    "points": [
+     [
+      0,
+      45
+     ],
+     [
+      5,
+      154
+     ],
+     [
+      10,
+      293
+     ],
+     [
+      20,
+      604
+     ],
+     [
+      30,
+      1036
+     ]
+    ],
+    "reference_pixels": 901120,
+    "kind": "measured",
+    "source": "a measured table",
+    "overhead_s": 45,
+    "buckets": [
+     5,
+     10,
+     20,
+     30
+    ],
+    "history": [
+     {
+      "seconds": 5,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 186
+     }
+    ]
+   },
+   "queries": [
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 154,
+     "work_seconds": 109,
+     "from_history": {
+      "seconds": 186,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 186,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": null,
+     "clip": {
+      "seconds": 293,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 7.5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 223.5,
+     "work_seconds": 178.5,
+     "from_history": null,
+     "clip": {
+      "seconds": 223.5,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 30,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1036,
+     "work_seconds": 991,
+     "from_history": null,
+     "clip": {
+      "seconds": 1036,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 45,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1684,
+     "work_seconds": 1639,
+     "from_history": null,
+     "clip": {
+      "seconds": 1684,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 0,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": {
+      "seconds": 77,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 77,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 1,
+     "width": 512,
+     "height": 320,
+     "fps": 24,
+     "estimate_seconds": 48.96363636363636,
+     "work_seconds": 3.963636363636361,
+     "from_history": {
+      "seconds": 80.96363636363637,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 80.96363636363637,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 297.6818181818182,
+     "work_seconds": 252.6818181818182,
+     "from_history": {
+      "seconds": 329.6818181818182,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 329.6818181818182,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 832,
+     "fps": 24,
+     "estimate_seconds": 238.22727272727272,
+     "work_seconds": 193.22727272727272,
+     "from_history": {
+      "seconds": 270.22727272727275,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 270.22727272727275,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1024,
+     "height": 576,
+     "fps": 24,
+     "estimate_seconds": 207.3272727272727,
+     "work_seconds": 162.3272727272727,
+     "from_history": null,
+     "clip": {
+      "seconds": 207.3272727272727,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 48,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": {
+      "seconds": 325,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 325,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 12,
+     "estimate_seconds": 99.5,
+     "work_seconds": 54.5,
+     "from_history": {
+      "seconds": 131.5,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 131.5,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 20,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 1340.8636363636365,
+     "work_seconds": 1295.8636363636365,
+     "from_history": null,
+     "clip": {
+      "seconds": 1340.8636363636365,
+      "from": "table"
+     }
+    }
+   ]
+  },
+  {
+   "name": "several clips of 5 and 10 s",
+   "table": {
+    "points": [
+     [
+      0,
+      45
+     ],
+     [
+      5,
+      154
+     ],
+     [
+      10,
+      293
+     ],
+     [
+      20,
+      604
+     ],
+     [
+      30,
+      1036
+     ]
+    ],
+    "reference_pixels": 901120,
+    "kind": "measured",
+    "source": "a measured table",
+    "overhead_s": 45,
+    "buckets": [
+     5,
+     10,
+     20,
+     30
+    ],
+    "history": [
+     {
+      "seconds": 10,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 330
+     },
+     {
+      "seconds": 5,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 190
+     },
+     {
+      "seconds": 5,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 184
+     },
+     {
+      "seconds": 5,
+      "width": 1920,
+      "height": 1088,
+      "fps": 24,
+      "took": 400
+     },
+     {
+      "seconds": 30,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 1100
+     }
+    ]
+   },
+   "queries": [
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 154,
+     "work_seconds": 109,
+     "from_history": {
+      "seconds": 202.59803921568627,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 202.59803921568627,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": {
+      "seconds": 330,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 330,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 7.5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 223.5,
+     "work_seconds": 178.5,
+     "from_history": {
+      "seconds": 258.5383064516129,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 258.5383064516129,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 30,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1036,
+     "work_seconds": 991,
+     "from_history": {
+      "seconds": 1100,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 1100,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 45,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1684,
+     "work_seconds": 1639,
+     "from_history": null,
+     "clip": {
+      "seconds": 1684,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 0,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": {
+      "seconds": 75,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 75,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 1,
+     "width": 512,
+     "height": 320,
+     "fps": 24,
+     "estimate_seconds": 48.96363636363636,
+     "work_seconds": 3.963636363636361,
+     "from_history": {
+      "seconds": 79.63992869875223,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 79.63992869875223,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 297.6818181818182,
+     "work_seconds": 252.6818181818182,
+     "from_history": {
+      "seconds": 370.7954545454545,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 370.7954545454545,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 832,
+     "fps": 24,
+     "estimate_seconds": 238.22727272727272,
+     "work_seconds": 193.22727272727272,
+     "from_history": {
+      "seconds": 301.19652406417106,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 301.19652406417106,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1024,
+     "height": 576,
+     "fps": 24,
+     "estimate_seconds": 207.3272727272727,
+     "work_seconds": 162.3272727272727,
+     "from_history": {
+      "seconds": 241.9090909090909,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 241.9090909090909,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 48,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": {
+      "seconds": 365.31480482101097,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 365.31480482101097,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 12,
+     "estimate_seconds": 99.5,
+     "work_seconds": 54.5,
+     "from_history": {
+      "seconds": 138.79901960784315,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 138.79901960784315,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 20,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 1340.8636363636365,
+     "work_seconds": 1295.8636363636365,
+     "from_history": null,
+     "clip": {
+      "seconds": 1340.8636363636365,
+      "from": "table"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a tiny test clip is nearly all fixed part",
+   "table": {
+    "points": [
+     [
+      0,
+      45
+     ],
+     [
+      5,
+      154
+     ],
+     [
+      10,
+      293
+     ],
+     [
+      20,
+      604
+     ],
+     [
+      30,
+      1036
+     ]
+    ],
+    "reference_pixels": 901120,
+    "kind": "measured",
+    "source": "a measured table",
+    "overhead_s": 45,
+    "buckets": [
+     5,
+     10,
+     20,
+     30
+    ],
+    "history": [
+     {
+      "seconds": 1,
+      "width": 512,
+      "height": 320,
+      "fps": 24,
+      "took": 75
+     },
+     {
+      "seconds": 5,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 190
+     },
+     {
+      "seconds": 5,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 200
+     }
+    ]
+   },
+   "queries": [
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 154,
+     "work_seconds": 109,
+     "from_history": {
+      "seconds": 195,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 195,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": null,
+     "clip": {
+      "seconds": 293,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 7.5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 223.5,
+     "work_seconds": 178.5,
+     "from_history": null,
+     "clip": {
+      "seconds": 223.5,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 30,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1036,
+     "work_seconds": 991,
+     "from_history": null,
+     "clip": {
+      "seconds": 1036,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 45,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1684,
+     "work_seconds": 1639,
+     "from_history": null,
+     "clip": {
+      "seconds": 1684,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 0,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": {
+      "seconds": 71.03636363636363,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 71.03636363636363,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 1,
+     "width": 512,
+     "height": 320,
+     "fps": 24,
+     "estimate_seconds": 48.96363636363636,
+     "work_seconds": 3.963636363636361,
+     "from_history": {
+      "seconds": 75.54413223140494,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 75.54413223140494,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 297.6818181818182,
+     "work_seconds": 252.6818181818182,
+     "from_history": {
+      "seconds": 358.40661157024795,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 358.40661157024795,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 832,
+     "fps": 24,
+     "estimate_seconds": 238.22727272727272,
+     "work_seconds": 193.22727272727272,
+     "from_history": {
+      "seconds": 290.7900826446281,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 290.7900826446281,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1024,
+     "height": 576,
+     "fps": 24,
+     "estimate_seconds": 207.3272727272727,
+     "work_seconds": 162.3272727272727,
+     "from_history": null,
+     "clip": {
+      "seconds": 207.3272727272727,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 48,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": {
+      "seconds": 353.0820683903253,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 353.0820683903253,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 12,
+     "estimate_seconds": 99.5,
+     "work_seconds": 54.5,
+     "from_history": {
+      "seconds": 133.0181818181818,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 133.0181818181818,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 20,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 1340.8636363636365,
+     "work_seconds": 1295.8636363636365,
+     "from_history": null,
+     "clip": {
+      "seconds": 1340.8636363636365,
+      "from": "table"
+     }
+    }
+   ]
+  },
+  {
+   "name": "clips with equal work (the earlier of equals is the shortest)",
+   "table": {
+    "points": [
+     [
+      0,
+      45
+     ],
+     [
+      5,
+      154
+     ],
+     [
+      10,
+      293
+     ],
+     [
+      20,
+      604
+     ],
+     [
+      30,
+      1036
+     ]
+    ],
+    "reference_pixels": 901120,
+    "kind": "measured",
+    "source": "a measured table",
+    "overhead_s": 45,
+    "buckets": [
+     5,
+     10,
+     20,
+     30
+    ],
+    "history": [
+     {
+      "seconds": 5,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 200
+     },
+     {
+      "seconds": 5,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 180
+     },
+     {
+      "seconds": 5,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 180
+     }
+    ]
+   },
+   "queries": [
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 154,
+     "work_seconds": 109,
+     "from_history": {
+      "seconds": 190,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 190,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": null,
+     "clip": {
+      "seconds": 293,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 7.5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 223.5,
+     "work_seconds": 178.5,
+     "from_history": null,
+     "clip": {
+      "seconds": 223.5,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 30,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1036,
+     "work_seconds": 991,
+     "from_history": null,
+     "clip": {
+      "seconds": 1036,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 45,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1684,
+     "work_seconds": 1639,
+     "from_history": null,
+     "clip": {
+      "seconds": 1684,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 0,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": {
+      "seconds": 71,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 71,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 1,
+     "width": 512,
+     "height": 320,
+     "fps": 24,
+     "estimate_seconds": 48.96363636363636,
+     "work_seconds": 3.963636363636361,
+     "from_history": {
+      "seconds": 75.32727272727273,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 75.32727272727273,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 297.6818181818182,
+     "work_seconds": 252.6818181818182,
+     "from_history": {
+      "seconds": 346.8636363636363,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 346.8636363636363,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 832,
+     "fps": 24,
+     "estimate_seconds": 238.22727272727272,
+     "work_seconds": 193.22727272727272,
+     "from_history": {
+      "seconds": 281.95454545454544,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 281.95454545454544,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1024,
+     "height": 576,
+     "fps": 24,
+     "estimate_seconds": 207.3272727272727,
+     "work_seconds": 162.3272727272727,
+     "from_history": null,
+     "clip": {
+      "seconds": 207.3272727272727,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 48,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": {
+      "seconds": 341.7522935779816,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 341.7522935779816,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 12,
+     "estimate_seconds": 99.5,
+     "work_seconds": 54.5,
+     "from_history": {
+      "seconds": 130.5,
+      "samples": 3
+     },
+     "clip": {
+      "seconds": 130.5,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 20,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 1340.8636363636365,
+     "work_seconds": 1295.8636363636365,
+     "from_history": null,
+     "clip": {
+      "seconds": 1340.8636363636365,
+      "from": "table"
+     }
+    }
+   ]
+  },
+  {
+   "name": "clips with nonsense that is left out",
+   "table": {
+    "points": [
+     [
+      0,
+      45
+     ],
+     [
+      5,
+      154
+     ],
+     [
+      10,
+      293
+     ],
+     [
+      20,
+      604
+     ],
+     [
+      30,
+      1036
+     ]
+    ],
+    "reference_pixels": 901120,
+    "kind": "measured",
+    "source": "a measured table",
+    "overhead_s": 45,
+    "buckets": [
+     5,
+     10,
+     20,
+     30
+    ],
+    "history": [
+     {
+      "seconds": 5,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 0
+     },
+     {
+      "seconds": 0,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 100
+     },
+     {
+      "seconds": 5,
+      "width": 0,
+      "height": 704,
+      "fps": 24,
+      "took": 100
+     },
+     {
+      "seconds": 5,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 190
+     }
+    ]
+   },
+   "queries": [
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 154,
+     "work_seconds": 109,
+     "from_history": {
+      "seconds": 190,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 190,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": null,
+     "clip": {
+      "seconds": 293,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 7.5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 223.5,
+     "work_seconds": 178.5,
+     "from_history": null,
+     "clip": {
+      "seconds": 223.5,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 30,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1036,
+     "work_seconds": 991,
+     "from_history": null,
+     "clip": {
+      "seconds": 1036,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 45,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1684,
+     "work_seconds": 1639,
+     "from_history": null,
+     "clip": {
+      "seconds": 1684,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 0,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": {
+      "seconds": 81,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 81,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 1,
+     "width": 512,
+     "height": 320,
+     "fps": 24,
+     "estimate_seconds": 48.96363636363636,
+     "work_seconds": 3.963636363636361,
+     "from_history": {
+      "seconds": 84.96363636363637,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 84.96363636363637,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 297.6818181818182,
+     "work_seconds": 252.6818181818182,
+     "from_history": {
+      "seconds": 333.6818181818182,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 333.6818181818182,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 832,
+     "fps": 24,
+     "estimate_seconds": 238.22727272727272,
+     "work_seconds": 193.22727272727272,
+     "from_history": {
+      "seconds": 274.22727272727275,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 274.22727272727275,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1024,
+     "height": 576,
+     "fps": 24,
+     "estimate_seconds": 207.3272727272727,
+     "work_seconds": 162.3272727272727,
+     "from_history": null,
+     "clip": {
+      "seconds": 207.3272727272727,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 48,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": {
+      "seconds": 329,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 329,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 12,
+     "estimate_seconds": 99.5,
+     "work_seconds": 54.5,
+     "from_history": {
+      "seconds": 135.5,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 135.5,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 20,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 1340.8636363636365,
+     "work_seconds": 1295.8636363636365,
+     "from_history": null,
+     "clip": {
+      "seconds": 1340.8636363636365,
+      "from": "table"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a table of one point",
+   "table": {
+    "points": [
+     [
+      0,
+      60
+     ]
+    ],
+    "reference_pixels": 901120,
+    "kind": "measured",
+    "source": "a measured table",
+    "overhead_s": 45,
+    "buckets": [
+     5,
+     10,
+     20,
+     30
+    ],
+    "history": []
+   },
+   "queries": [
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 7.5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 30,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 45,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 0,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 1,
+     "width": 512,
+     "height": 320,
+     "fps": 24,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 832,
+     "fps": 24,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1024,
+     "height": 576,
+     "fps": 24,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 48,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 12,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 20,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 60,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 60,
+      "from": "table"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a table with no points",
+   "table": {
+    "points": [],
+    "reference_pixels": 901120,
+    "kind": "measured",
+    "source": "a measured table",
+    "overhead_s": 45,
+    "buckets": [
+     5,
+     10,
+     20,
+     30
+    ],
+    "history": []
+   },
+   "queries": [
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    },
+    {
+     "seconds": 10,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    },
+    {
+     "seconds": 7.5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    },
+    {
+     "seconds": 30,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    },
+    {
+     "seconds": 45,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    },
+    {
+     "seconds": 0,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    },
+    {
+     "seconds": 1,
+     "width": 512,
+     "height": 320,
+     "fps": 24,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 832,
+     "fps": 24,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    },
+    {
+     "seconds": 10,
+     "width": 1024,
+     "height": 576,
+     "fps": 24,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 48,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 12,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    },
+    {
+     "seconds": 20,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 0,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": null
+    }
+   ]
+  },
+  {
+   "name": "a table with nothing above its fixed cost",
+   "table": {
+    "points": [
+     [
+      0,
+      45
+     ],
+     [
+      30,
+      45
+     ]
+    ],
+    "reference_pixels": 901120,
+    "kind": "measured",
+    "source": "a measured table",
+    "overhead_s": 45,
+    "buckets": [
+     5,
+     10,
+     20,
+     30
+    ],
+    "history": [
+     {
+      "seconds": 5,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 190
+     }
+    ]
+   },
+   "queries": [
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 7.5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 30,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 45,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 0,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 1,
+     "width": 512,
+     "height": 320,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 832,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1024,
+     "height": 576,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 48,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 12,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 20,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    }
+   ]
+  },
+  {
+   "name": "points given out of order",
+   "table": {
+    "points": [
+     [
+      30,
+      1036
+     ],
+     [
+      0,
+      45
+     ],
+     [
+      10,
+      293
+     ],
+     [
+      5,
+      154
+     ],
+     [
+      20,
+      604
+     ]
+    ],
+    "reference_pixels": 901120,
+    "kind": "measured",
+    "source": "a measured table",
+    "overhead_s": 45,
+    "buckets": [
+     5,
+     10,
+     20,
+     30
+    ],
+    "history": [
+     {
+      "seconds": 10,
+      "width": 1280,
+      "height": 704,
+      "fps": 24,
+      "took": 330
+     }
+    ]
+   },
+   "queries": [
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 154,
+     "work_seconds": 109,
+     "from_history": null,
+     "clip": {
+      "seconds": 154,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": {
+      "seconds": 330,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 330,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 7.5,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 223.5,
+     "work_seconds": 178.5,
+     "from_history": {
+      "seconds": 260.5,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 260.5,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 30,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1036,
+     "work_seconds": 991,
+     "from_history": null,
+     "clip": {
+      "seconds": 1036,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 45,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 1684,
+     "work_seconds": 1639,
+     "from_history": null,
+     "clip": {
+      "seconds": 1684,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 0,
+     "width": 1280,
+     "height": 704,
+     "fps": 24,
+     "estimate_seconds": 45,
+     "work_seconds": 0,
+     "from_history": null,
+     "clip": {
+      "seconds": 45,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 1,
+     "width": 512,
+     "height": 320,
+     "fps": 24,
+     "estimate_seconds": 48.96363636363636,
+     "work_seconds": 3.963636363636361,
+     "from_history": null,
+     "clip": {
+      "seconds": 48.96363636363636,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 297.6818181818182,
+     "work_seconds": 252.6818181818182,
+     "from_history": null,
+     "clip": {
+      "seconds": 297.6818181818182,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1920,
+     "height": 832,
+     "fps": 24,
+     "estimate_seconds": 238.22727272727272,
+     "work_seconds": 193.22727272727272,
+     "from_history": null,
+     "clip": {
+      "seconds": 238.22727272727272,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 10,
+     "width": 1024,
+     "height": 576,
+     "fps": 24,
+     "estimate_seconds": 207.3272727272727,
+     "work_seconds": 162.3272727272727,
+     "from_history": {
+      "seconds": 244.3272727272727,
+      "samples": 1
+     },
+     "clip": {
+      "seconds": 244.3272727272727,
+      "from": "history"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 48,
+     "estimate_seconds": 293,
+     "work_seconds": 248,
+     "from_history": null,
+     "clip": {
+      "seconds": 293,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 5,
+     "width": 1280,
+     "height": 704,
+     "fps": 12,
+     "estimate_seconds": 99.5,
+     "work_seconds": 54.5,
+     "from_history": null,
+     "clip": {
+      "seconds": 99.5,
+      "from": "table"
+     }
+    },
+    {
+     "seconds": 20,
+     "width": 1920,
+     "height": 1088,
+     "fps": 24,
+     "estimate_seconds": 1340.8636363636365,
+     "work_seconds": 1295.8636363636365,
+     "from_history": null,
+     "clip": {
+      "seconds": 1340.8636363636365,
+      "from": "table"
+     }
+    }
+   ]
+  }
+ ]
+}

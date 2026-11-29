@@ -379,13 +379,15 @@ def test_the_listing_names_the_run_going_and_each_waiting_run(client_factory):
     queued = {item["id"]: item for item in listing["queued"]}
     assert [item["id"] for item in listing["queued"]] == [quick["id"], a["id"], long_words["id"]]          # the draft jumped, as before
     assert [item["position"] for item in listing["queued"]] == [1, 2, 3]
-    assert queued[a["id"]] == {"id": a["id"], "kind": "image", "title": "a lighthouse at dusk", "draft": False, "movable": True, "position": 2}
+    # the 1.22 keys, and what 1.28 adds (DESIGN.md section 47.3): nothing has been made here yet, so no job has an estimate or a time, and an image job after an image job is no model change
+    assert queued[a["id"]] == {"id": a["id"], "kind": "image", "title": "a lighthouse at dusk", "draft": False, "movable": True, "position": 2,
+                               "estimate_s": None, "eta_s": None, "model_change": False}
     assert queued[quick["id"]]["draft"] is True and queued[quick["id"]]["movable"] is True
     assert len(queued[long_words["id"]]["title"]) == 80 and queued[long_words["id"]]["title"].endswith("…")
 
 
 def test_nothing_is_running_and_nothing_waits_when_the_queue_is_empty(client):
-    assert client.get("/api/queue").json() == {"running": None, "queued": [], "cap": 10}
+    assert client.get("/api/queue").json() == {"running": None, "queued": [], "cap": 10, "paused": False, "total_s": 0.0, "model_changes": 0}
 
 
 @pytest.mark.parametrize("mode, hidden, options, expected_kind, expected_title", [
