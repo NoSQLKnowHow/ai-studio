@@ -10,7 +10,7 @@ number ("section 34 (f)"), and so does the numbered list at the end. A new secti
 numbered ones, whatever release it belongs to.
 
 **How to use it.** **Part 1** (sections 1 to 13) is the first run: clone, build, start, make a first image, measure
-the memory. Do it once, in order. **Part 2** (sections 14 to 40) is one section per release: after an update, do the
+the memory. Do it once, in order. **Part 2** (sections 14 to 41) is one section per release: after an update, do the
 sections for the releases you have not checked yet. Run everything on the Spark, as your normal user (not `sudo`,
 not root), in a terminal or over SSH. For where the project itself stands (what is built, what is only specified),
 read "Status at a glance" at the top of `docs/DESIGN.md`.
@@ -65,6 +65,7 @@ The status column is only what you told me: on 2026-11-17 sections 1 to 36 you h
 | 38 | Vector quality: thin lines are kept and widened | 1.23 | the Vector clean-up keeps thin lines | Not yet run (added 2026-11-17) |
 | 39 | The Video tab, through the studio, on your Spark | 1.27 | the two settings; the `Video:` check and the tab's words at each step; a 5 s clip, image to video, Cancel, the estimate, memory next to the other models, backup, the HD and Scope sizes (n) | Not yet run (added 2026-11-24) |
 | 40 | Queue smarts: times, Pause, Run next and Group by model | 1.28 | whether the estimates are near the real times; Pause next to Hermes (the model is given back and loads again); a restart while paused; Run next; what a model change costs, with and without Group by model | Not yet run (added 2026-11-29) |
+| 41 | Local edits: change one marked part of a picture | 1.29 | the first real local edit and the proof that nothing else changed; the sentence the model is sent; the three edges; 1K against 2K for a large original; small and large parts; Reuse and Retry; a finger on a phone | Not yet run (added 2026-11-29) |
 
 **Keeping this file current.** When a release adds a section, give it the next unused number (do not insert it in
 the middle and do not renumber), add a row for it to the table above with the release and "Not yet run", and add its
@@ -118,7 +119,7 @@ next to its line in `.env.example`. Vector has no setting in `.env`: its options
 
 `compose.yaml` passes each of these to the container by name, except the ones compose itself uses (`STUDIO_UID`, `STUDIO_GID`,
 `STUDIO_BIND`, `STUDIO_PORT`, `HF_CACHE_DIR`, `NGC_TAG`, `SPEECH_VOXTRAL`), which shape how the container is built, run or published.
-Sections 14 to 40 name a few more where they use them (`STUDIO_MAX_INPUT_IMAGES`, `STUDIO_EDIT_WARN_UNITS`, `STUDIO_DRAFT_SIZE`,
+Sections 14 to 41 name a few more where they use them (`STUDIO_MAX_INPUT_IMAGES`, `STUDIO_EDIT_WARN_UNITS`, `STUDIO_DRAFT_SIZE`,
 `STUDIO_VARIATIONS_FROM_PICTURE`, `STUDIO_TAG_SUGGESTIONS` and others).
 
 ---
@@ -327,7 +328,7 @@ Good: the page (after a reload) shows all earlier runs with their images. Stoppi
 image is generating marks that run failed with `Interrupted because the server was stopped.` (or
 `Interrupted by a server restart.` if the container was killed outright); the next run works.
 
-# Part 2: Release checks (sections 14 to 40)
+# Part 2: Release checks (sections 14 to 41)
 
 **How to read a section.** Each one says what "Good" looks like; where it says to write something down, do, and send
 back what the section's "Send back" line and the list at the end ask for. A section was written when its release came,
@@ -1696,6 +1697,48 @@ ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,r_frame
 
 **Send back:** from (a) whether a never-made kind really showed no time; from (b) the table of estimate against real time for each job (and what else the Spark was doing); from (c) the gap between the first *done by* and the real finish; from (d) the four numbers (seconds to unload, memory back, load time after Resume, first job first); from (e) anything that started by itself; from (f) any job out of order; from (g) **the two totals (grouped and not), the load times, and the words the panel said**; from (h) whether the other screen followed; from (i) a screenshot of anything that did not fit.
 
+## 41. Local edits: change one marked part of a picture (new in 1.29)
+
+**This is the first time the mask editor meets your Spark's model.** When this section was written it had been tried in unit tests, in the server's tests with the fake pipeline (whose "model" draws a picture that is **different from your original in every pixel**, the worst a model can do), and in a real Chromium with a real mouse. What those show, and **what is not in doubt**: **outside the part you mark (and its edge) the saved picture is your original, byte for byte, whatever the model did there** (§48.2: the studio puts the answer back itself). **What only the Spark can show is the other half: whether the real model makes something good inside the part when it is told to.** The design is `docs/DESIGN.md` §48. **There is no new model and no schema change; one new setting, `STUDIO_LOCAL_EDIT_HINT`, which you only touch in step (c).**
+
+**What you need first:** the branch running (`git checkout queue-and-masks`, then `docker compose build && docker compose up -d`; `curl -s localhost:8000/api/health` says 1.29 or later), the image model working (section 8), and **a picture you made, with something in it you would like to change** (a sign, a hand, a face, a sky). Use Edit.
+
+**a) A first look.** On the Images tab choose **Edit**, add the picture. **Good:** its tile has a button that says, when you hover it, *Mark the only part that should change*. Press it. **Good:** a window opens with your picture and tools: **Brush** (with a size), **Circle**, **Rectangle**, **Erase**, Undo, Redo, Clear, an **Edge** choice (Soft is chosen), and under the picture *Nothing is marked yet.* Paint over the part to change; **Good:** it turns see-through red and the words say how much of the picture is marked. **Done** is off until something is. Press **Done**: the tile gets a red outline and a **Region** badge, and the shape selector is gone (the result keeps the picture's own shape).
+
+**b) The first real local edit (the main check).** Write what the marked part should become (*"the sign says OPEN in red letters"*, *"a gold ring on the finger"*) and press **Generate**. **Good:** the picture comes back **at your original's size**, with the change **inside the part you painted and nothing else different**. **Write down:** the seconds, whether the change is what you asked for, whether it looks **natural at the edge** (light, colour, grain), and **whether the model left the red outline in the picture** (it should not: the part where the line was is not changed, so a line it drew is thrown away, but tell me if the inside looks as if the model was confused by it). **Prove the "nothing else changed" claim with one command** (it names the run you just made and says which pixels differ; the box it prints should be your marked part, a little wider):
+
+```bash
+RUN=$(ls -t data/inputs | grep -v '^staged$' | head -1)
+docker compose exec -T studio python - "$RUN" <<'PY'
+import glob, sys
+from PIL import Image, ImageChops
+run = sys.argv[1]
+a = Image.open(f"/data/inputs/{run}/1.png").convert("RGB")
+b = Image.open(sorted(glob.glob(f"/data/images/{run}/*.png"))[0]).convert("RGB")
+print("sizes", a.size, b.size, "| box of every pixel that differs:", ImageChops.difference(a, b).getbbox())
+PY
+```
+
+**c) The sentence the model is sent (the thing most likely to need your judgment).** The studio adds *"Change only what is inside the red outline. Everything outside the outline must stay exactly as it is, and the red outline itself must not appear in the result."* to your words. With **the same picture, region, words and a locked seed**, compare, by setting `STUDIO_LOCAL_EDIT_HINT` in `.env` and `docker compose up -d` each time: **(1)** the default (leave it empty); **(2)** `Edit only the area inside the red outline.`; **(3)** `off` (nothing added: put the instruction in your own words, *"inside the red outline, …"*). **Write down** which one the model follows best, and any wording you would use instead; the setting takes any sentence up to 500 characters.
+
+**d) The edge.** Open the same region again (the button on the tile now says *Change the marked region*; your marks and Undo are still there), and make the same edit with **Hard**, **Soft** and **Very soft**. **Good:** Soft hides the join better than Hard; Very soft fades the change out over a wider margin. **Write down** which edge you would choose for a face, a sky and a sign, and whether any shows a visible seam or halo.
+
+**e) The size.** Do (b) with a **big** original (2752×1536, a Generate default) at **1K** and at **2K** (Options). The model works at about 1 or 4 megapixels and **its answer is scaled to your original's size**, so at 1K the changed part may be **softer than the rest**. **Write down** whether you can see the difference at 100%, the seconds at each, and whether 2K fixes it. (This decides whether the crop-and-paste idea of §48.9 choice 4 is worth building.)
+
+**f) Small, big and awkward parts.** A **tiny** part (a hand, an eye), a **big** one (half the picture), and a part that touches the edge of the picture. **Good:** the change stays inside; a part that covers nearly everything says *that is the same as an ordinary edit*. **Write down** where the model could not do what was asked (a part too small to see is the likely one).
+
+**g) With another picture.** Add a second picture (a reference) after the first, mark a part of the first, and write *"make the hat look like image 2"*. **Good:** both pictures reach the model (the outlined first and the second as it is) and the saved picture is the first's size. The mask is **not** a numbered image: "image 2" is the second picture.
+
+**h) Reuse, Retry and the card.** On the finished card press **Reuse**. **Good:** the tray has the picture with its **Region** badge; opening it shows your marked part (read back from the server's mask) and you can mark more or erase. Press **Retry** on a local edit: **Good:** it is a local edit again. **Good:** the card says *local edit*, and its source thumbnails include **the mask** (*Open the mask, image 2 of 2*).
+
+**i) One region, and the cap.** With two pictures in the tray, mark one: **Good:** the other's button is off and says an edit has one region. With the tray at its cap (4), mark a part: **Good:** Generate says the mask counts as one of the images.
+
+**j) Your phone.** On your phone (or a 360 px window) mark a part with your **finger**. **Good:** the picture does not scroll while you paint; the tools and **Done** are in reach; nothing runs off the screen. **Write down** what was awkward (the brush's size on a small screen is the likely one), with a screenshot.
+
+**k) Time and memory.** A local edit is an ordinary edit plus a moment of work on the CPU (a few filters on the picture). **Write down** the seconds of a local edit against the same edit **without** a region (same picture, words and seed), and `free -g` in both.
+
+**Send back:** from (b) the seconds, your verdict on the change and on the edge, whether the red outline was left in the picture, and **the command's output**; from (c) which sentence worked best and any wording you would use; from (d) which edge you chose for what; from (e) whether the softness is visible at 100% and the seconds at 1K and 2K; from (f) where the model could not do it; from (g) whether the second picture was followed; from (h) anything that did not come back; from (j) a screenshot and what was awkward on the phone; from (k) the two times.
+
 ## Troubleshooting
 
 This is the table the steps and sections point to ("see Troubleshooting"). It is at the end because it serves every part of the file.
@@ -1780,3 +1823,7 @@ Paste these into the chat (no tokens or passwords; check before pasting). The nu
 **Part 2, release 1.28 (item 33, added 2026-11-29)**
 
 33. From section 40 (queue smarts): whether a kind of job never made here really showed no time (a); **the table of each job's estimate against its real time**, and what else the Spark was doing (b); the gap between the first *done by* and the real finish (c); from Pause next to Hermes (d) the seconds from the end of the job to the model going, the memory that came back, the load time after Resume, and whether the first waiting job ran first; anything that started by itself after a restart while paused (e); any job that ran out of the order shown after Run next (f); **from Group by model (g) the total seconds of the same four jobs grouped and in the order you queued them, the model load times, and the words the panel said**, and whether Undo grouping put the order back exactly and refused a changed queue; whether the other screen followed (h); and a screenshot of anything on the phone that did not fit (i).
+
+**Part 2, release 1.29 (item 34, added 2026-11-29)**
+
+34. From section 41 (local edits): from (b) the seconds, your verdict on the change and the edge, whether the red outline was left in the picture, and the output of the command that says which pixels differ; from (c) which sentence worked best and any wording you would use; from (d) which edge you chose for a face, a sky and a sign; from (e) whether the changed part is visibly softer at 100% and the seconds at 1K and 2K; from (f) where the model could not do what was asked; from (g) whether the second picture was followed; from (h) anything that did not come back with Reuse or Retry; from (j) a screenshot and what was awkward with a finger; from (k) the two times and the memory.

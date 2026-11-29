@@ -33,6 +33,7 @@ from .projects import normalize_name
 from .runspec import ResolvedRun, RunRequestError
 from .speech import registry as speech_registry
 from .speech.service import ReadingRefused, ReadingSpec, SpeechService
+from . import localedit
 from .queueplan import Finished, Slot, Waiting, count_model_changes, estimate_run, group_by_model, schedule
 from .video import VIDEO, registry as video_registry, video_limits
 from .video.estimate import estimate_clip
@@ -610,6 +611,10 @@ class JobManager:
             sources, problems = inputs_mod.resolve_refs(self.db, self.storage, list(run.inputs))
             if problems:
                 raise RunRequestError(problems)
+            if run.local_edit is not None:  # the mask is read now: a mask of another shape or with nothing marked is told at once, not after a wait in the queue (DESIGN.md §48.4)
+                problems = await asyncio.to_thread(self._check_local_edit, run, sources)
+                if problems:
+                    raise RunRequestError(problems)
             if run.mode == "edit":
                 width, height = self._shape_for(run, sources)
             try:
@@ -752,6 +757,52 @@ class JobManager:
         family_id = source["family_id"] or source["id"]
         return family_id, json.dumps({"run_id": link.run_id, "image_id": link.image_id, "how": link.how})
 
+    def _check_local_edit(self, run: ResolvedRun, sources: list[inputs_mod.SourceImage]) -> list[tuple[tuple[Any, ...], str]]:
+        """What is wrong with the mask of a local edit, in words for the field (DESIGN.md §48.4): not the shape of the picture it is for, nothing marked, or not a picture."""
+        assert run.local_edit is not None  # (`runspec` has checked that there is exactly one mask and that the picture to edit is not it)
+        base = sources[run.local_edit.base - 1]
+        mask = next(src for src in sources if src.role == "mask")
+        where = ("input_images", mask.position - 1)
+        try:
+            localedit.check_mask_file(self.storage.abs(mask.row["path"]), (int(base.row["width"]), int(base.row["height"])))
+        except localedit.MaskError as exc:
+            return [(where, f"Image {mask.position} is the mask. {exc}")]
+        except OSError:
+            return [(where, f"Image {mask.position} is the mask, and it could not be read as a picture.")]
+        return []
+
+    @staticmethod
+    def _local_edit_of(row: sqlite3.Row) -> Optional[dict[str, Any]]:
+        """A run's local edit (`base`, `grow`, `feather`), or None for any other run."""
+        if row["mode"] != "edit" or not row["options_json"]:
+            return None
+        return json.loads(row["options_json"]).get("local_edit") or None
+
+    def _marked_path(self, run_id: str) -> Path:
+        """Where the picture the model is sent for a local edit is kept: with the run's own copies of its pictures, and removed with them."""
+        return self.storage.run_inputs_dir(run_id) / "marked.png"
+
+    def _prepare_marked(self, row: sqlite3.Row, local: dict[str, Any]) -> None:
+        """Make the marked picture of a local edit from the run's own copies of the picture and the mask. Raises ValueError (the run fails, in words)."""
+        inputs = self.db.inputs_for_runs([row["id"]])[row["id"]]
+        base = next((item for item in inputs if item["position"] == local["base"]), None)
+        mask = next((item for item in inputs if item["role"] == "mask"), None)
+        if base is None or mask is None:
+            raise ValueError("The picture or the mask of this local edit is missing.")
+        try:
+            localedit.prepare_marked_file(self.storage.abs(base["path"]), self.storage.abs(mask["path"]), self._marked_path(row["id"]))
+        except (OSError, localedit.MaskError) as exc:
+            raise ValueError(f"The picture to edit could not be prepared: {exc}") from exc
+
+    def _compose_local(self, row: sqlite3.Row, local: dict[str, Any], answer: Path) -> None:
+        """Put the model's answer back over the original through the mask (`localedit.compose_file`), so that only the marked region is the model's (DESIGN.md §48.3)."""
+        inputs = self.db.inputs_for_runs([row["id"]])[row["id"]]
+        base = next((item for item in inputs if item["position"] == local["base"]), None)
+        mask = next((item for item in inputs if item["role"] == "mask"), None)
+        if base is None or mask is None:
+            raise ValueError("The picture or the mask of this local edit is missing.")  # (a StopIteration raised in a thread would be a worse message)
+        localedit.compose_file(self.storage.abs(base["path"]), self.storage.abs(mask["path"]), answer, int(local["grow"]), int(local["feather"]))
+
     @staticmethod
     def _shape_for(run: ResolvedRun, sources: list[inputs_mod.SourceImage]) -> tuple[Optional[int], Optional[int]]:
         """The explicit size for an edit whose Size is Auto but whose result should follow a particular image:
@@ -760,6 +811,8 @@ class JobManager:
         if run.width is not None:
             return run.width, run.height
         follow = run.shape_from
+        if follow is None and run.local_edit is not None:  # a local edit is put back over its own picture, so the result has that picture's shape (DESIGN.md §48.4)
+            follow = run.local_edit.base
         if follow is None and sources[-1].role == "mask":
             follow = max(src.position for src in sources if src.role != "mask")
         if follow is None:
@@ -1319,6 +1372,9 @@ class JobManager:
                     return
                 if row["mode"] == VIDEO:  # the start picture, made the clip's own size, goes beside the clip (a picture can be large: not on the event loop)
                     await asyncio.to_thread(self.video.prepare_start, row)
+                local = self._local_edit_of(row)
+                if local is not None:  # a local edit: the model is sent the picture with the region outlined, made now from the run's own copies (DESIGN.md §48.3)
+                    await asyncio.to_thread(self._prepare_marked, row, local)
                 await self._worker.send({"cmd": "run", "job": self._job_for(row)})
             except ValueError as exc:  # a job that cannot be made: a reading whose voice was deleted since it began, a start picture that is gone
                 self._finish(run_id, "failed", str(exc))
@@ -1979,6 +2035,9 @@ class JobManager:
         run_id = row["id"]
         idx = int(event["idx"])
         path = self.storage.accept_worker_image(str(event["path"]), run_id)
+        local = self._local_edit_of(row)
+        if local is not None:  # what the model drew outside the marked region is thrown away: the picture kept is the original with the model's work put in through the mask (§48.3)
+            await asyncio.to_thread(self._compose_local, row, local, path)
         info = await asyncio.to_thread(self.storage.image_info, path)
         thumb = await asyncio.to_thread(self.storage.make_thumbnail, path, run_id, idx)
         self.db.add_image({
@@ -2035,6 +2094,12 @@ class JobManager:
                 "model_id": row["model_id"],
             }
         inputs = self.db.inputs_for_runs([row["id"]])[row["id"]]
+        local = self._local_edit_of(row)
+        if local is not None:
+            # the model never sees the mask: it is sent the picture with the region outlined in place of the picture, and the other pictures as they are (§48.3)
+            paths = [self.storage.rel(self._marked_path(row["id"])) if item["position"] == local["base"] else item["path"] for item in inputs if item["role"] != "mask"]
+        else:
+            paths = [item["path"] for item in inputs]  # relative to the data folder, in the model's order
         return {
             "run_id": row["id"],
             "mode": row["mode"],
@@ -2047,7 +2112,7 @@ class JobManager:
             "seeds": [row["seed"] + i for i in range(row["num_images"])],
             "transparent": bool(row["transparent"]),
             "model_id": row["model_id"],
-            "input_paths": [item["path"] for item in inputs],  # relative to the data folder, in the model's order
+            "input_paths": paths,
             "resolution": json.loads(row["options_json"]).get("resolution"),
         }
 

@@ -22,6 +22,7 @@ HUB_MODES = ("auto", "offline", "online")  # STUDIO_LOCAL_FILES_ONLY: auto (cach
 OLLAMA_THINK_MODES = ("on", "off", "model")  # STUDIO_OLLAMA_THINK (DESIGN.md §37.4): send think:true, think:false, or nothing
 VIDEO_QUANTIZATIONS = ("none", "fp8-cast", "nvfp4-prequant")  # STUDIO_VIDEO_QUANTIZATION: the values of the LTX program's own --quantization (DESIGN.md §46.12)
 VIDEO_OFFLOADS = ("none", "cpu")  # STUDIO_VIDEO_OFFLOAD: the program's --offload cpu, or nothing
+LOCAL_EDIT_HINT = ("Change only what is inside the red outline. Everything outside the outline must stay exactly as it is, and the red outline itself must not appear in the result.")  # §48.3
 BUILDER_LLMS = ("real", "fake")  # STUDIO_BUILDER_LLM: the real Ollama, or the scripted model the page's tests use
 _KEEP_ALIVE = re.compile(r"^-?[0-9]+(s|m|h)?$")  # what Ollama's keep_alive takes that the studio allows: seconds, or a number with s, m or h
 
@@ -46,6 +47,7 @@ class Settings:
     max_prompt_chars: int = 8000
     max_upload_mb: int = 20
     max_input_images: int = 4  # per edit; Qwen allows up to 10, raised only after measuring on the Spark
+    local_edit_hint: str = LOCAL_EDIT_HINT  # the sentence added to the words of a local edit, which tells the model what the red line means (DESIGN.md §48.3); empty = none
     upload_ttl_hours: int = 24  # how long an upload that no run has claimed is kept
     draft_size: int = 512  # a draft's long side in pixels (DESIGN.md §22.2)
     draft_steps: int = 12  # the most steps a draft may use
@@ -173,6 +175,14 @@ class Settings:
                 errors.append(f"{name} must not be empty.")
                 return default
             return value
+
+        def hint(name: str, default: str) -> str:
+            """A sentence of words for the model: empty or unset keeps the default, `off` sends none (an empty value cannot say that: the compose file passes an empty one when the line is not set)."""
+            raw = env.get(name, "").strip()
+            if len(raw) > 500:
+                errors.append(f"{name} is {len(raw)} characters; the most is 500.")
+                return default
+            return default if raw == "" else "" if raw.lower() == "off" else raw
 
         def integer(name: str, default: int, lo: int, hi: int) -> int:
             raw = env.get(name)
@@ -346,6 +356,7 @@ class Settings:
             max_prompt_chars=integer("STUDIO_MAX_PROMPT_CHARS", cls.max_prompt_chars, 100, 100_000),
             max_upload_mb=integer("STUDIO_MAX_UPLOAD_MB", cls.max_upload_mb, 1, 200),
             max_input_images=integer("STUDIO_MAX_INPUT_IMAGES", cls.max_input_images, 1, 10),
+            local_edit_hint=hint("STUDIO_LOCAL_EDIT_HINT", cls.local_edit_hint),
             upload_ttl_hours=integer("STUDIO_UPLOAD_TTL_HOURS", cls.upload_ttl_hours, 1, 720),
             draft_size=integer("STUDIO_DRAFT_SIZE", cls.draft_size, 256, 1024),
             draft_steps=integer("STUDIO_DRAFT_STEPS", cls.draft_steps, 1, 100),

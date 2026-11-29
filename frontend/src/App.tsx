@@ -66,7 +66,8 @@ import {
   type Scale,
 } from "./options";
 import { initialState, reducer } from "./store";
-import { editCost, followedPosition, inputRefs, insertReference, shapeFromForRequest, submitBlock, type KnownImage } from "./tray";
+import { edgeOf } from "./maskedit";
+import { editCost, followedPosition, inputRefs, insertReference, localEditFor, shapeFromForRequest, submitBlock, type KnownImage } from "./tray";
 import {
   isImageRun, isMusicRun, isSpeechRun, isVectorRun, isVideoRun, type BinnedImage, type BinnedTrack, type BinnedVectorItem, type CreateRunBody, type Facets, type FourKTarget, type ImageInfo, type ImageRun,
   type MusicRun, type Project, type Run, type VideoRun,
@@ -299,10 +300,11 @@ export default function App() {
       await send(buildRequest);
       return;
     }
-    if (submitBlock(tray.items)) return;
+    if (submitBlock(tray.items, tray.cap)) return;
     const inputs = inputRefs(tray.items);
     const shapeFrom = shapeFromForRequest(tray.items, tray.shapeKey);
-    const run = await send((text, chosen, capabilities) => buildEditRequest(text, chosen, capabilities, inputs, shapeFrom));
+    const localEdit = localEditFor(tray.items, caps?.limits.local_edit); // the region marked on a picture, if one is: only that part changes (DESIGN.md §48)
+    const run = await send((text, chosen, capabilities) => buildEditRequest(text, chosen, capabilities, inputs, shapeFrom, localEdit));
     if (run) tray.adoptRun(run);
   };
   const submitDraft = useCallback(() => send(draftRequest), [send]);
@@ -405,8 +407,15 @@ export default function App() {
       : `Loaded the prompt and options. Seed locked to ${run.options.seed}.`;
     if (run.mode === "edit" && caps.modes.includes("edit")) {
       // An edit comes back with its images, in order, copied into a fresh tray (they stay with the original run too).
-      const sources = viewerItems(run).filter((item) => item.kind === "source").map((item) => viewerKnown(run, item));
-      const outcome = tray.replaceWith(sources);
+      // a local edit's mask is not a picture to edit: it goes back onto the picture it was marked on (DESIGN.md §48.6)
+      const all = viewerItems(run).flatMap((item) => (item.kind === "source" ? [item] : []));
+      const pictureItems = all.filter((item) => item.input.role !== "mask");
+      const sources = pictureItems.map((item) => viewerKnown(run, item));
+      const maskInput = all.find((item) => item.input.role === "mask")?.input;
+      const local = run.options.local_edit;
+      const index = local ? pictureItems.findIndex((item) => item.input.position === local.base) : -1; // the picture the region was marked on: by the place it had among all the images
+      const region = local && maskInput && index >= 0 ? { index, input: maskInput, edge: edgeOf(local, sources[index].width, sources[index].height, caps.limits.local_edit) } : undefined;
+      const outcome = tray.replaceWith(sources, region);
       tray.setShapeKey(run.options.shape_from ? outcome.keys[run.options.shape_from - 1] ?? null : null);
       message = `Loaded the prompt, options and ${outcome.added} ${outcome.added === 1 ? "image" : "images"}. Seed locked to ${run.options.seed}.`
         + (outcome.skipped ? ` ${outcome.skipped} did not fit: one edit takes at most ${tray.cap}.` : "");
@@ -1236,9 +1245,11 @@ export default function App() {
                     onShape={tray.setShapeKey}
                     onMissing={tray.markMissing}
                     onDismissNote={tray.dismissNote}
+                    onMark={tray.setMask}
+                    onUnmark={tray.clearMask}
                   />
                 }
-                blockReason={editing ? submitBlock(tray.items) : null}
+                blockReason={editing ? submitBlock(tray.items, tray.cap) : null}
                 starterAvailable={!prompt.trim()}
                 fromPrompt={fromPrompt}
                 onClearFrom={() => setFromPrompt(null)}

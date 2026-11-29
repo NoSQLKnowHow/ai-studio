@@ -40,6 +40,7 @@ from . import fourk as fourk_mod
 from . import vector as vector_mod
 from .fourk import NotEligible
 from . import inputs as inputs_mod
+from . import localedit
 from .jobs import (
     ImageNotFound, InputStorageError, JobManager, ModelRefused, PictureConflict, ProjectNameTaken, ProjectNotFound, PromptRefRefused, QueueFull, QueueMoveRefused, RunAlwaysKept, RunConflict, RunNotFound,
     VariationRefused,
@@ -307,6 +308,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "limits": {
                 "prompt_chars": settings.max_prompt_chars,
                 "input_images": {"min": 1, "max": settings.max_input_images},
+                # a local edit (DESIGN.md §48): the edge's limits and defaults, so that the page's controls say the same numbers as the server's checks
+                "local_edit": {"grow": {"min": 0, "max": localedit.GROW_MAX, "default": localedit.GROW_DEFAULT},
+                               "feather": {"min": 0, "max": localedit.FEATHER_MAX, "default": localedit.FEATHER_DEFAULT}},
                 "draft": {"long_side": settings.draft_size, "steps": settings.draft_steps},
                 "edit_warn_units": settings.edit_warn_units,
                 "bin_days": settings.bin_days,

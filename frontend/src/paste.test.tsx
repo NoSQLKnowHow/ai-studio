@@ -307,7 +307,7 @@ describe("the tray at a limit of 8", () => {
   const item = (n: number): TrayItem => ({ key: `k${n}`, name: `p${n}.png`, state: "ready", progress: 1, ref: { image_id: `i${n}` }, thumbUrl: `/t${n}`, previewUrl: null, width: 1024, height: 1024, hasAlpha: false, missing: false });
   const trayProps = (count: number, cap: number): ComponentProps<typeof Tray> => ({
     items: Array.from({ length: count }, (_, i) => item(i + 1)), cap, notes: [], announcement: "", showShape: false, followed: 1, heavy: null,
-    onAdd: vi.fn(), onRemove: vi.fn(), onMoveBy: vi.fn(), onMoveTo: vi.fn(), onInsert: vi.fn(), onShape: vi.fn(), onMissing: vi.fn(), onDismissNote: vi.fn(),
+    onAdd: vi.fn(), onRemove: vi.fn(), onMoveBy: vi.fn(), onMoveTo: vi.fn(), onInsert: vi.fn(), onShape: vi.fn(), onMissing: vi.fn(), onDismissNote: vi.fn(), onMark: vi.fn(), onUnmark: vi.fn(),
   });
 
   it("reads 3 of 8 with room left, and 8 of 8 and is switched off when full", () => {

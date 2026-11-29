@@ -5,8 +5,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, uploadImage } from "./api";
 import { NOT_A_PICTURE, mayBePicture } from "./paste";
-import { addItems, moveBy as moveByInList, moveItem, positionOf, removeItem, room, type KnownImage, type TrayItem } from "./tray";
-import type { Capabilities, ImageRun } from "./types";
+import type { Edge } from "./maskedit";
+import { addItems, moveBy as moveByInList, moveItem, positionOf, removeItem, room, type KnownImage, type MaskResult, type TrayItem, type TrayMask } from "./tray";
+import type { Capabilities, ImageRun, RunInput } from "./types";
 
 export interface TrayNote {
   id: number;
@@ -29,6 +30,7 @@ export function useTray(caps: Capabilities | null) {
   const [announcement, setAnnouncement] = useState("");
   const latest = useRef<TrayItem[]>([]); // the list as of now, for callbacks that run later
   const aborts = useRef(new Map<string, () => void>()); // uploads under way, by item key
+  const maskAborts = useRef(new Map<string, () => void>()); // mask uploads under way, by item key
   const counter = useRef(0);
   const noteId = useRef(0);
 
@@ -43,6 +45,17 @@ export function useTray(caps: Capabilities | null) {
   const dismissNote = useCallback((id: number) => setNotes((all) => all.filter((n) => n.id !== id)), []);
   const newKey = () => `tray-${++counter.current}`;
 
+  /** Let go of a region marked on an item: stop its upload or delete the staged file nobody has claimed, and free its picture. */
+  const releaseMask = useCallback((item: TrayItem) => {
+    const mask = item.mask;
+    if (!mask) return;
+    if (mask.state === "uploading") {
+      maskAborts.current.get(item.key)?.();
+      maskAborts.current.delete(item.key);
+    } else if (mask.ref && "upload_id" in mask.ref) void api.deleteUpload(mask.ref.upload_id).catch(() => undefined);
+    if (mask.url?.startsWith("blob:")) URL.revokeObjectURL(mask.url);
+  }, []);
+
   /** Let go of what an item holds: stop its upload, or delete the staged file nobody has claimed, and free its preview.
    *  An upload is stopped only while bytes are still going out. Once the last one has been sent the server will stage
    *  the picture whatever we do, so the answer is let through and `startUpload` deletes what lands for an item that is
@@ -54,7 +67,8 @@ export function useTray(caps: Capabilities | null) {
     }
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
     if (item.state === "ready" && item.ref && "upload_id" in item.ref) void api.deleteUpload(item.ref.upload_id).catch(() => undefined);
-  }, []);
+    releaseMask(item);
+  }, [releaseMask]);
 
   const startUpload = useCallback((key: string, file: File) => {
     const { promise, abort } = uploadImage(file, (progress) => patch(key, { progress }));
@@ -69,7 +83,7 @@ export function useTray(caps: Capabilities | null) {
         }
         if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
         patch(key, {
-          state: "ready", progress: 1, ref: { upload_id: result.upload_id }, thumbUrl: result.thumb_url ?? result.url,
+          state: "ready", progress: 1, ref: { upload_id: result.upload_id }, thumbUrl: result.thumb_url ?? result.url, fullUrl: result.url,
           previewUrl: null, width: result.width, height: result.height, hasAlpha: result.has_alpha,
         });
       },
@@ -122,7 +136,7 @@ export function useTray(caps: Capabilities | null) {
   /** Add images the server already has (Edit this on a result). */
   const addKnown = useCallback((images: KnownImage[]): AddOutcome => {
     const candidates = images.map<TrayItem>((image) => ({
-      key: newKey(), name: image.name, state: "ready", progress: 1, ref: { image_id: image.imageId }, thumbUrl: image.thumbUrl,
+      key: newKey(), name: image.name, state: "ready", progress: 1, ref: { image_id: image.imageId }, thumbUrl: image.thumbUrl, fullUrl: image.url ?? null,
       previewUrl: null, width: image.width, height: image.height, hasAlpha: image.hasAlpha, missing: false,
     }));
     const { items: next, skipped } = addItems(latest.current, candidates, cap);
@@ -133,12 +147,66 @@ export function useTray(caps: Capabilities | null) {
   }, [cap, commit]);
 
   /** Replace the whole tray (Reuse): what it held is let go first. */
-  const replaceWith = useCallback((images: KnownImage[]): AddOutcome => {
+  const replaceWith = useCallback((images: KnownImage[], region?: { index: number; input: RunInput; edge: Edge }): AddOutcome => {
     latest.current.forEach(release);
     commit([]);
     setShapeKey(null);
-    return addKnown(images);
+    const outcome = addKnown(images);
+    const key = region ? outcome.keys[region.index] : undefined;
+    if (region && key) {
+      // the region of an earlier edit comes back with it, as the server's own copy of the mask picture; the editor reads it when it is opened
+      const mask: TrayMask = {
+        history: { ops: [], undone: [] }, base: null, work: { width: region.input.width, height: region.input.height }, edge: region.edge, share: null,
+        state: "ready", ref: { image_id: region.input.id }, url: region.input.url, fromRun: true,
+      };
+      commit(latest.current.map((item) => (item.key === key ? { ...item, mask } : item)));
+    }
+    return outcome;
   }, [addKnown, commit, release]);
+
+  /** A region was marked on a picture (the mask editor is done): it replaces any region the picture had, and any other picture's (an edit has one region), and goes up like a picture does. */
+  const setMask = useCallback((key: string, result: MaskResult) => {
+    const item = latest.current.find((i) => i.key === key);
+    if (!item) return;
+    latest.current.forEach((other) => other.mask && releaseMask(other));
+    const url = URL.createObjectURL(result.blob);
+    const mask: TrayMask = {
+      history: result.history, base: result.base, work: result.work, edge: result.edge, share: result.share, state: "uploading", ref: null, url, fromRun: false,
+    };
+    commit(latest.current.map((other) => (other.key === key ? { ...other, mask } : other.mask ? { ...other, mask: null } : other)));
+    setAnnouncement(`Region marked on image ${positionOf(latest.current, key)}.`);
+    const { promise, abort } = uploadImage(result.blob);
+    maskAborts.current.set(key, abort);
+    const stale = () => !latest.current.find((i) => i.key === key)?.mask || latest.current.find((i) => i.key === key)?.mask?.url !== url;
+    promise.then(
+      (uploaded) => {
+        maskAborts.current.delete(key);
+        if (stale()) {
+          void api.deleteUpload(uploaded.upload_id).catch(() => undefined); // the region was changed or taken off while it went up
+          return;
+        }
+        commit(latest.current.map((i) => (i.key === key && i.mask ? { ...i, mask: { ...i.mask, state: "ready", ref: { upload_id: uploaded.upload_id } } } : i)));
+      },
+      (error: unknown) => {
+        maskAborts.current.delete(key);
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (!stale()) {
+          URL.revokeObjectURL(url);
+          commit(latest.current.map((i) => (i.key === key ? { ...i, mask: null } : i)));
+        }
+        note(`The marked region could not be uploaded: ${error instanceof Error ? error.message : "try marking it again."}`);
+      },
+    );
+  }, [commit, note, releaseMask]);
+
+  /** Take the region off a picture. */
+  const clearMask = useCallback((key: string) => {
+    const item = latest.current.find((i) => i.key === key);
+    if (!item?.mask) return;
+    releaseMask(item);
+    commit(latest.current.map((i) => (i.key === key ? { ...i, mask: null } : i)));
+    setAnnouncement(`Region taken off image ${positionOf(latest.current, key)}.`);
+  }, [commit, releaseMask]);
 
   const remove = useCallback((key: string) => {
     const item = latest.current.find((i) => i.key === key);
@@ -167,12 +235,19 @@ export function useTray(caps: Capabilities | null) {
   /** After an edit was sent the server owns copies of the images (and has used up the staged uploads), so the tray
    *  now points at those copies and stays usable for the next try. Each tile keeps its place and its key. */
   const adoptRun = useCallback((run: ImageRun) => {
-    if (run.inputs.length !== latest.current.length) return;
+    const pictures = run.inputs.filter((input) => input.role !== "mask"); // a local edit's mask is the last input and has no tile of its own: it belongs to the picture it was marked on
+    const maskInput = run.inputs.find((input) => input.role === "mask");
+    if (pictures.length !== latest.current.length) return;
     commit(latest.current.map((item, i) => {
       if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-      const input = run.inputs[i];
-      return { ...item, state: "ready", progress: 1, ref: { image_id: input.id }, thumbUrl: input.thumb_url ?? input.url, previewUrl: null,
-        width: input.width, height: input.height, hasAlpha: input.has_alpha, missing: false };
+      const input = pictures[i];
+      let mask = item.mask ?? null;
+      if (mask && maskInput) {
+        if (mask.url?.startsWith("blob:")) URL.revokeObjectURL(mask.url);
+        mask = { ...mask, state: "ready", ref: { image_id: maskInput.id }, url: maskInput.url }; // the server's copy replaces the staged upload it used up
+      }
+      return { ...item, state: "ready", progress: 1, ref: { image_id: input.id }, thumbUrl: input.thumb_url ?? input.url, fullUrl: input.url, previewUrl: null,
+        width: input.width, height: input.height, hasAlpha: input.has_alpha, missing: false, mask };
     }));
   }, [commit]);
 
@@ -180,12 +255,14 @@ export function useTray(caps: Capabilities | null) {
   useEffect(() => () => {
     latest.current.forEach((item) => {
       aborts.current.get(item.key)?.();
+      maskAborts.current.get(item.key)?.();
       if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      if (item.mask?.url?.startsWith("blob:")) URL.revokeObjectURL(item.mask.url);
     });
   }, []);
 
   return {
     items, cap, shapeKey, setShapeKey, notes, announcement, room: room(items, cap),
-    note, addFiles, addKnown, replaceWith, remove, moveTo, moveBy, markMissing, adoptRun, dismissNote,
+    note, addFiles, addKnown, replaceWith, remove, moveTo, moveBy, markMissing, adoptRun, dismissNote, setMask, clearMask,
   };
 }

@@ -1364,3 +1364,37 @@ button.badge-variation:disabled { cursor: default; }
   .video-picker-grid { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); }
   .video-picture-actions .button { flex: 1 1 140px; justify-content: center; }
 }
+
+/* ------------------------------------------------------------------ local edits: the region on a tray tile and the mask editor (DESIGN.md §48.5) */
+.tray-tile.has-region { outline: 2px solid #d32f2f; outline-offset: -2px; }
+.tray-mark { position: absolute; left: 0; right: 0; top: 36px; display: flex; justify-content: center; gap: 6px; pointer-events: none; }
+.tray-mark button { width: 26px; height: 26px; border-radius: 8px; border: 0; cursor: pointer; display: grid; place-items: center; color: #fff; background: rgb(0 0 0 / 62%); pointer-events: auto; }
+.tray-mark button:hover:not(:disabled) { background: var(--accent); }
+.tray-mark button:disabled { opacity: 0.35; cursor: default; }
+.tray-region { position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); font-size: 11px; line-height: 1.4; padding: 0 6px; border-radius: 9px; background: #d32f2f; color: #fff; pointer-events: none; white-space: nowrap; }
+.tray-region[data-region="uploading"] { opacity: 0.7; }
+
+.mask-dialog { width: min(940px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; }
+.mask-title-picture { font-weight: 400; color: var(--text-2); font-size: 14px; }
+.mask-close { position: absolute; top: 10px; right: 10px; }
+.mask-editor { display: grid; gap: 10px; }
+.mask-help { margin: 0; font-size: 13px; }
+.mask-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.mask-toolbar .button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.mask-size { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.mask-size input { width: 120px; }
+.mask-history { margin-left: auto; display: inline-flex; gap: 6px; }
+.mask-frame { position: relative; margin: 0 auto; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-3); border: 1px solid var(--border); }
+.mask-frame img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; -webkit-user-drag: none; }
+.mask-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.mask-status { margin: 0; font-size: 13px; color: var(--text-2); }
+.mask-note { margin: 0; font-size: 13px; color: var(--warning, var(--text-2)); }
+.mask-problem { margin: 0; font-size: 13px; color: var(--danger); }
+.mask-edge { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; border: 0; padding: 0; margin: 0; font-size: 13px; }
+.mask-edge legend { float: left; margin-right: 12px; padding: 0; font-weight: 600; }
+.mask-numbers { font-size: 13px; }
+.mask-numbers summary { cursor: pointer; }
+.mask-numbers-grid { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 8px; }
+.mask-numbers-grid label { display: grid; gap: 2px; font-size: 12px; }
+.mask-numbers-grid input { width: 84px; }
+@media (max-width: 480px) { .mask-history { margin-left: 0; } }

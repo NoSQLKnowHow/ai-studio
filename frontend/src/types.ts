@@ -30,6 +30,14 @@ export interface RunOptionsSnapshot {
   resolution?: number | null; // Edit: 1024 or 2048; null for Generate
   shape_from?: number | null; // Edit with Size on Auto: the 1-based image the result follows, when one was chosen
   roles?: InputRole[]; // the inputs' roles, in order (Edit)
+  local_edit?: LocalEdit | null; // Edit only: only the region the mask marks was changed (DESIGN.md §48); absent on every other run
+}
+
+/** A local edit as the server records it: which picture of the edit was edited (1-based), and the edge (pixels of that picture beyond the marked line that are the model's, and the fade after). */
+export interface LocalEdit {
+  base: number;
+  grow: number;
+  feather: number;
 }
 
 export interface FullSize {
@@ -720,6 +728,7 @@ export interface Capabilities {
     size: Range & { multiple: number; max_pixels: number };
     draft: { long_side: number; steps: number }; // what a draft may be: its long side in pixels, and its most steps
     input_images: Range; // how many images one edit may use
+    local_edit: { grow: Range & { default: number }; feather: Range & { default: number } }; // a local edit's edge, in pixels of the picture edited (DESIGN.md §48)
     resolutions: number[]; // Edit's 1K / 2K choices (1024, 2048)
     upload_mb: number; // the largest single upload
     edit_warn_units: number; // an edit costing more units than this gets a warning; 0 = never (DESIGN.md §21.4)
@@ -799,6 +808,7 @@ export interface CreateRunBody {
     full?: FullSize;
     resolution?: number; // Edit only
     shape_from?: number; // Edit only, with Size on Auto
+    local_edit?: LocalEdit; // Edit only: change only the region the mask (the last image, role `mask`) marks
   };
 }
 

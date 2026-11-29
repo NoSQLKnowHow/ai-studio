@@ -75,3 +75,10 @@ export const TagIcon = () => <Icon><path d="M3 12V4h8l10 10-8 8z" /><circle cx="
 export const VideoIcon = () => <Icon><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 9.5v5l4.5-2.5z" /></Icon>;
 // a picture with a spark: Animate this
 export const AnimateIcon = () => <Icon><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M7 20h10M20 8v6M17 11h6" /></Icon>;
+// The mask editor's tools (DESIGN.md §48.5)
+export const BrushIcon = () => <Icon><path d="M18 3l3 3-9 9-3-3z" /><path d="M9 12c-3 0-4 2-4 4 0 2-1 3-2 4 3 1 8 0 8-5" /></Icon>;
+export const CircleIcon = () => <Icon><circle cx="12" cy="12" r="8" /></Icon>;
+export const RectIcon = () => <Icon><rect x="4" y="6" width="16" height="12" rx="1" /></Icon>;
+export const UndoIcon = () => <Icon><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></Icon>;
+export const RedoIcon = () => <Icon><path d="M15 14l5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></Icon>;
+export const RegionIcon = () => <Icon><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" /><circle cx="12" cy="12" r="3" /></Icon>;

@@ -44,6 +44,7 @@ export const CAPS: Capabilities = {
     size: { min: 256, max: 4096, multiple: 32, max_pixels: 4_500_000 },
     draft: { long_side: 512, steps: 12 },
     input_images: { min: 1, max: 4 },
+    local_edit: { grow: { min: 0, max: 64, default: 8 }, feather: { min: 0, max: 64, default: 12 } },
     resolutions: [1024, 2048],
     upload_mb: 20,
     edit_warn_units: 8,
@@ -220,7 +221,7 @@ export function makeVectorRun(overrides: Partial<VectorRun> = {}): VectorRun {
 }
 
 export const STATUS: Status = {
-  version: "1.28",
+  version: "1.29",
   worker: { state: "ready", detail: null, hint: null, pipeline: "fake", model: "image", pid: 1, unload_at: null, idle_timeout_min: 30, device: null, probe: "done" },
   queue: { running: null, queued: 0, cap: 10, enlarge_waiting: [] },
   memory: { total_gb: 119, available_gb: 80, min_free_gb: null, music_min_free_gb: null, worker_rss_gb: null },

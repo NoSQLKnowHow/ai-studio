@@ -19,7 +19,7 @@ export function viewerItems(run: ImageRun): ViewerItem[] {
 /** The viewer's title. A Generate run's results read "Image 2 of 3" as they always have; in an edit, which has sources
  *  too, they read "Result 1 of 2" so the two cannot be confused. */
 export function viewerTitle(item: ViewerItem, edit: boolean): string {
-  if (item.kind === "source") return `Source ${item.number} of ${item.of} · ${item.input.width}×${item.input.height}`;
+  if (item.kind === "source") return `${item.input.role === "mask" ? "Mask" : "Source"} ${item.number} of ${item.of} · ${item.input.width}×${item.input.height}`;
   const { image } = item;
   const lead = edit ? `Result ${item.number} of ${item.of} · ` : item.of > 1 ? `Image ${item.number} of ${item.of} · ` : "";
   return `${lead}seed ${image.seed} · ${image.width}×${image.height}`;
@@ -30,8 +30,8 @@ export function viewerKnown(run: ImageRun, item: ViewerItem): KnownImage {
   const label = run.prompt.length > 40 ? `${run.prompt.slice(0, 40)}…` : run.prompt;
   if (item.kind === "source") {
     const { input } = item;
-    return { imageId: input.id, name: `Source ${item.number}: ${label}`, thumbUrl: input.thumb_url ?? input.url, width: input.width, height: input.height, hasAlpha: input.has_alpha };
+    return { imageId: input.id, name: `Source ${item.number}: ${label}`, thumbUrl: input.thumb_url ?? input.url, url: input.url, width: input.width, height: input.height, hasAlpha: input.has_alpha };
   }
   const { image } = item;
-  return { imageId: image.id, name: `${label} (${image.seed})`, thumbUrl: image.thumb_url ?? image.url, width: image.width, height: image.height, hasAlpha: image.has_alpha };
+  return { imageId: image.id, name: `${label} (${image.seed})`, thumbUrl: image.thumb_url ?? image.url, url: image.url, width: image.width, height: image.height, hasAlpha: image.has_alpha };
 }
