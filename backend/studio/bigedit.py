@@ -22,7 +22,6 @@ from math import ceil
 from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
 from PIL import Image
 
 from . import localedit, tiffmaster
@@ -99,6 +98,7 @@ def window_of(master: Path, info: tiffmaster.MasterInfo, mask_path: Path, grow: 
 
 def prepare_window(master: Path, info: tiffmaster.MasterInfo, mask_path: Path, grow: int, feather: int, out_png: Path) -> Window:
     """Write the picture the model is sent: the window of the master as 8-bit numbers, with the marked part outlined in red outside its line (`localedit.marked_picture`). Returns the window."""
+    import numpy as np  # imported when a TIFF is worked on, not when the server starts (the API process stays light, DESIGN.md §49.2)
     window, region = window_of(master, info, mask_path, grow, feather)
     pixels = tiffmaster.to_8bit(tiffmaster.read_window(master, info, window.box))[..., :3]
     picture = Image.fromarray(np.ascontiguousarray(pixels), "RGB")
@@ -112,6 +112,7 @@ def compose_master(master: Path, info: tiffmaster.MasterInfo, mask_path: Path, a
     The answer (a PNG at about the model's own size) is scaled to the window and blended into the window's numbers through the edge's alpha (`tiffmaster.blend`: exact where the alpha
     is 0 or 255). The master is copied to `out_tiff` (written beside it and moved into place when it is whole) and only the window's pixel bytes of the copy are changed
     (`tiffmaster.patch_window`). `out_preview` (a PNG, the master's profile as a tag and no conversion) replaces the model's answer file, which is why it is written last."""
+    import numpy as np  # imported when a TIFF is worked on, not when the server starts (the API process stays light, DESIGN.md §49.2)
     window, region = window_of(master, info, mask_path, grow, feather)
     original = tiffmaster.read_window(master, info, window.box)
     alpha = np.asarray(localedit.alpha_of(region, grow, feather))

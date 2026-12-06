@@ -10,7 +10,7 @@ number ("section 34 (f)"), and so does the numbered list at the end. A new secti
 numbered ones, whatever release it belongs to.
 
 **How to use it.** **Part 1** (sections 1 to 13) is the first run: clone, build, start, make a first image, measure
-the memory. Do it once, in order. **Part 2** (sections 14 to 41) is one section per release: after an update, do the
+the memory. Do it once, in order. **Part 2** (sections 14 to 42) is one section per release: after an update, do the
 sections for the releases you have not checked yet. Run everything on the Spark, as your normal user (not `sudo`,
 not root), in a terminal or over SSH. For where the project itself stands (what is built, what is only specified),
 read "Status at a glance" at the top of `docs/DESIGN.md`.
@@ -66,6 +66,7 @@ The status column is only what you told me: on 2026-11-17 sections 1 to 36 you h
 | 39 | The Video tab, through the studio, on your Spark | 1.27 | the two settings; the `Video:` check and the tab's words at each step; a 5 s clip, image to video, Cancel, the estimate, memory next to the other models, backup, the HD and Scope sizes (n) | Not yet run (added 2026-11-24) |
 | 40 | Queue smarts: times, Pause, Run next and Group by model | 1.28 | whether the estimates are near the real times; Pause next to Hermes (the model is given back and loads again); a restart while paused; Run next; what a model change costs, with and without Group by model | Not yet run (added 2026-11-29) |
 | 41 | Local edits: change one marked part of a picture | 1.29 | the first real local edit and the proof that nothing else changed; the sentence the model is sent; the three edges; 1K against 2K for a large original; small and large parts; Reuse and Retry; a finger on a phone | Not yet run (added 2026-11-29) |
+| 42 | Big TIFFs from your camera, and the Prompt builder's new model | 1.30 | your Hasselblad TIFF goes in and is accepted (or the words it is refused with); the tile's facts; a local edit of a part and the proof, with `cmp`, that the rest of the file is the same bytes; the colour profile; the edge on 100 megapixels; time, disk and memory; Download TIFF; `qwen4` in the Prompt builder | Not yet run (added 2026-12-06) |
 
 **Keeping this file current.** When a release adds a section, give it the next unused number (do not insert it in
 the middle and do not renumber), add a row for it to the table above with the release and "Not yet run", and add its
@@ -1739,6 +1740,53 @@ PY
 
 **Send back:** from (b) the seconds, your verdict on the change and on the edge, whether the red outline was left in the picture, and **the command's output**; from (c) which sentence worked best and any wording you would use; from (d) which edge you chose for what; from (e) whether the softness is visible at 100% and the seconds at 1K and 2K; from (f) where the model could not do it; from (g) whether the second picture was followed; from (h) anything that did not come back; from (j) a screenshot and what was awkward on the phone; from (k) the two times.
 
+## 42. Big TIFFs from your camera, and the Prompt builder's new model (new in 1.30)
+
+**What this checks.** 1.30 lets Edit take a **TIFF of a hundred megapixels** (a Hasselblad X2D II 100C exported from Phocus, say), keep it **exactly as it came**, change **only the part you mark** and give you back a **TIFF** that is that same file with only those pixels different. **Nothing is converted: no colour profile is applied or changed, and a 16-bit file stays 16-bit.** The studio's own tests prove this with hand-made TIFFs (strips and tiles, 8 and 16 bits, both byte orders) and a fake model that is wrong in every pixel; **what they cannot say is whether YOUR files are ones the studio can edit in place, and whether the real model makes something good inside the window it is shown.** That is this section. It also has the **Prompt builder's change of model** (j).
+
+**What I assumed about your files (tell me if any is wrong).** *Uncompressed* (Phocus's "no compression" TIFF; a compressed file is refused with words saying so), **RGB, 16 bits for each colour**, with an embedded **colour profile**, in strips or tiles, **not rotated by a tag** (Orientation 1). The words the studio uses for each refusal are in the table at the end of (b).
+
+**What you need first:** the branch running (`git checkout big-tiff-and-qwen4`, then `docker compose build && docker compose up -d`; `curl -s localhost:8081/api/health` says 1.30 or later), the image model working (section 8), **about 3 GB of free disk for each 600 MB TIFF you try** (the file, the copy the result is, and the preview; `df -h data`), and **one TIFF from your camera** and, to compare, the same exported as a plain sRGB JPEG or PNG if you have it.
+
+**a) The file's facts, before the studio.** On the machine that has the file: `ls -l your.tif` (its size), and, if `exiftool` is installed, `exiftool -Compression -BitsPerSample -SamplesPerPixel -Orientation -PlanarConfiguration -ProfileDescription -ImageWidth -ImageHeight your.tif`. **Write down** the compression, the bits, the orientation and the profile's name: they are what the studio will say it found.
+
+**b) Add it to Edit.** On the Images tab choose **Edit** and add the TIFF (the plus button, a drop or a paste). **Good:** the bar fills, the tile appears with a blue **TIFF** badge, and its tooltip reads *TIFF, kept as it is, 16-bit, 102 MP* and the profile's name; **a note under the tray says the file is kept exactly as it is, with no colour conversion**; the preview's colours look like the picture in Phocus (a browser reads the profile from the preview, which is what the studio gives it). **Write down:** the seconds it took to go up, whether the colours of the preview match what you see in Phocus, and the numbers on the tile. **If it is refused,** the words say why; **send me them exactly.** The ones you may meet:
+
+| The words | Why, and what to do |
+|---|---|
+| *…export it from your raw converter (Phocus) with no compression.* | The file is compressed (LZW, ZIP, JPEG…). The studio changes pixels in place, which needs them stored as they are. Re-export without compression. |
+| *…stored rotated (its Orientation tag is not 1)…* | The file says "rotate me when shown" in a tag, so the pixels are not in the order they are shown in. Export with the picture upright, or tell me, and I will add it. |
+| *…BigTIFF…* | A file over 4 GB. Not supported in 1.30. |
+| *…the limit is … (STUDIO_MAX_MASTER_MP raises it.)* or *The file is larger than … MB. (STUDIO_MAX_MASTER_MB raises the limit for a TIFF.)* | Your file is bigger than the defaults (250 MP, 1500 MB). Raise the setting in `.env` and `docker compose up -d`. |
+| *…needs about three times its size…* | The disk has too little room (the file, a copy for the run and the result). |
+
+**c) The first real local edit (the main check).** Press the region button on the tile. **Good:** the editor opens on a preview of your picture, with a note that it is a TIFF kept as it is. Mark **a small part** (a face, a sign, a patch of sky), choose **Soft**, press Done. **Good:** the note under the tray says *the result will be a TIFF too*. Write what that part should become and press Generate. **Good:** the card says *local edit*; it shows the preview with **Download preview** and **Download TIFF** beside it; the model took about as long as an ordinary edit (it was shown a window of about 1 to 4 megapixels, not the whole picture). **Write down** the seconds, whether the change is what you asked for, and **whether it looks natural at the edge** (light, colour, grain).
+
+**d) The proof that nothing else changed, and that nothing was converted.** Download the TIFF (the button). Then, in a terminal on the machine that has both files:
+
+```bash
+cmp -l your.tif result.tif | wc -l          # how many bytes differ
+cmp -l your.tif result.tif | sed -n '1p;$p'  # the first and the last byte that differs (offsets, then the two values)
+ls -l your.tif result.tif                    # the same size, to the byte
+exiftool your.tif > a.txt; exiftool result.tif > b.txt; diff a.txt b.txt   # only the file name, size and dates may differ
+```
+
+**Good:** the two files are **the same size**; the differing bytes are **a small part of the file, all between the first and the last offset** (a window's rows, at most the window's share of the file), **nothing near the start of the file** (the header, the profile and the notes are there, or after the pixels, and none of them differ); `diff` shows **no difference in the colour profile or any tag**. Open both in Phocus or Photoshop: **the colours outside the part are identical.** **Write down** the three numbers and the `diff`.
+
+**e) Inside the window, the model's colours.** The model is shown the file's numbers squeezed to 8 bits **as they are** (no profile applied), so a picture in Adobe RGB or ProPhoto looks a little flat or over-saturated to it, and **its answer is put back as numbers in the same space.** **Write down** whether the changed part's colour and contrast match its surroundings at 100%, in a part that is skin, one that is sky, and one that is a neutral grey. **This is the question the studio cannot answer**; if the colours drift, tell me which profile your file has, and I will look at a proper conversion round trip (which you said you do not want unless it is exact).
+
+**f) The edge on a big picture.** Make the same edit with **Hard**, **Soft** and **Very soft**. **Good:** the edge is scaled to the picture (a hundred-megapixel picture's Soft edge is about 90 and 140 pixels, not the 8 and 12 of a small one) and Soft hides the join. **Write down** which you would choose and whether a seam or halo shows at 100%.
+
+**g) Time, disk and memory.** **Write down:** the seconds from pressing Generate to the result for a local edit of the TIFF, the seconds the upload took, `df -h data` before and after (a result is a whole copy of the file, **600 MB each**, and a second edit of a result is a link, not another copy), and `free -g` while it runs.
+
+**h) The whole picture, and what is not offered.** Add the TIFF to Edit **without** marking a part and generate. **Good:** it works on a smaller copy of the picture and makes an **ordinary picture** (no *Download TIFF*), which is what the note under the tray said. On a result that has a TIFF **Make 4K and Enlarge are not offered** (the preview is not the picture).
+
+**i) Delete, Edit this and Reuse.** On the result press **Edit this**: **Good:** the tile has the TIFF badge and you can mark and edit again (the new result is a copy of the first result with a second change). Delete the first run: **Good:** the second result is whole (`ls -l data/images/<run>/` of the second shows its `.tif`). **Write down** what the disk did.
+
+**j) The Prompt builder's new model.** In `.env` set `STUDIO_OLLAMA_MODEL=qwen4` **exactly as `ollama list` shows it** (with its tag if it has one) and run `docker compose up -d`. Open the Prompt builder tab and press **Test connection**. **Good:** the models Ollama has, *is there*, and what it can do with pictures and how many tokens it allows; if the model **cannot think**, a *Thinking* line says it is not asked to. **If it says Ollama does not have the model,** the hint lists the names Ollama has, and names those of the same family first: **use one of them exactly.** Then have a conversation: type a rough idea and answer a few questions. **Write down:** whether it asks sensible questions and writes a good prompt, the seconds for a reply, whether the *thinking* shows, whether a picture can be attached, and whether any reply failed with *the answer could not be read* (the model has to answer in a structure, and a model that cannot is the likeliest problem).
+
+**Send back:** from (a) the compression, bits, orientation and profile; from (b) the seconds, whether the preview's colours match Phocus, the tile's numbers, and the exact words of any refusal; from (c) the seconds, your verdict on the change and the edge; from (d) the three numbers and the `diff`; from (e) whether the colours inside match, by kind of part; from (f) which edge you chose; from (g) the seconds, the disk and the memory; from (h) and (i) anything that did not work as described; from (j) the exact name you used, what Test connection said, and your verdict on the conversation.
+
 ## Troubleshooting
 
 This is the table the steps and sections point to ("see Troubleshooting"). It is at the end because it serves every part of the file.
@@ -1824,6 +1872,8 @@ Paste these into the chat (no tokens or passwords; check before pasting). The nu
 
 33. From section 40 (queue smarts): whether a kind of job never made here really showed no time (a); **the table of each job's estimate against its real time**, and what else the Spark was doing (b); the gap between the first *done by* and the real finish (c); from Pause next to Hermes (d) the seconds from the end of the job to the model going, the memory that came back, the load time after Resume, and whether the first waiting job ran first; anything that started by itself after a restart while paused (e); any job that ran out of the order shown after Run next (f); **from Group by model (g) the total seconds of the same four jobs grouped and in the order you queued them, the model load times, and the words the panel said**, and whether Undo grouping put the order back exactly and refused a changed queue; whether the other screen followed (h); and a screenshot of anything on the phone that did not fit (i).
 
-**Part 2, release 1.29 (item 34, added 2026-11-29)**
+**Part 2, releases 1.29 to 1.30 (items 34 and 35)**
 
 34. From section 41 (local edits): from (b) the seconds, your verdict on the change and the edge, whether the red outline was left in the picture, and the output of the command that says which pixels differ; from (c) which sentence worked best and any wording you would use; from (d) which edge you chose for a face, a sky and a sign; from (e) whether the changed part is visibly softer at 100% and the seconds at 1K and 2K; from (f) where the model could not do what was asked; from (g) whether the second picture was followed; from (h) anything that did not come back with Reuse or Retry; from (j) a screenshot and what was awkward with a finger; from (k) the two times and the memory.
+
+35. From section 42 (big TIFFs, and the Prompt builder's model): from (a) the compression, bits, orientation and profile of your file; from (b) the seconds to upload, whether the preview's colours match Phocus, the numbers on the tile, and the exact words of any refusal; from (c) the seconds and your verdict on the change and the edge; from (d) the three numbers (`cmp` differing bytes, the first and last offset, the two sizes) and the `diff` of the two `exiftool` listings; from (e) whether the colours inside the window match the rest, for skin, sky and neutral grey, and the profile's name; from (f) which edge you chose; from (g) the seconds, the disk before and after and `free -g`; from (h) and (i) anything that did not work as described; from (j) the model's exact name, what Test connection said, and your verdict on the conversation (questions, prompt, seconds, thinking, pictures, any *answer could not be read*).

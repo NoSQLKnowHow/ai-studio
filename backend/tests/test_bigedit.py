@@ -71,6 +71,54 @@ def test_a_small_part_gets_a_window_with_scene_around_it_and_a_large_one_gets_co
     assert bigedit.window_for((4000, 3000), (1500, 1200, 1600, 1300), 8, 12).width == bigedit.WINDOW_MIN
 
 
+def test_a_part_that_is_small_for_its_edge_still_gets_the_minimum_context():
+    """Context is half the part's size but never less than 128 pixels: with a wide edge (reach 140) a 240 pixel part is wider than the 768 pixel minimum window needs, and half its size (120) would
+    give it less scene than the minimum, so the window is the part plus two reaches plus two times 128."""
+    assert localedit.reach_of(60, 60) == 140
+    window = bigedit.window_for((4000, 3000), (1000, 1000, 1240, 1240), 60, 60)
+    assert (window.width, window.height) == (240 + 2 * (140 + 128),) * 2 == (776, 776)
+
+
+def test_the_window_is_centred_on_the_marked_part_when_there_is_room():
+    """The scene around the part is the same on both sides (to a pixel), so the model sees as much to its left as to its right, above as below."""
+    for marked in [(1500, 1200, 2500, 1800), (1900, 1400, 1960, 1460), (1000, 800, 2001, 1700)]:
+        window = bigedit.window_for((4000, 3000), marked, 8, 12)
+        left, top, right, bottom = window.box
+        assert abs((marked[0] - left) - (right - marked[2])) <= 1 and abs((marked[1] - top) - (bottom - marked[3])) <= 1, (marked, window.box)
+
+
+def test_a_mask_on_a_coarser_grid_is_a_box_rounded_outward_never_inward(tmp_path):
+    """The mask (299 x 199) is scaled to the picture (1500 x 1000) by a factor that is not a whole number: the marked box's left and top are rounded down and its right and bottom up, so the part the
+    person painted is always inside the window and inside the box the edge is measured from (a box rounded inward would cut a sliver off the painted part)."""
+    from math import ceil, floor
+    mask = Image.new("L", (299, 199), 0)
+    ImageDraw.Draw(mask).rectangle((120, 80, 180, 120), fill=255)  # the last pixel is included: the box is 120..181 by 80..121 as an exclusive end
+    box = bigedit.marked_box(mask, (1500, 1000))
+    assert box == (floor(120 * 1500 / 299), floor(80 * 1000 / 199), ceil(181 * 1500 / 299), ceil(121 * 1000 / 199)) == (602, 402, 909, 609)
+
+
+def test_the_edge_blends_the_answer_in_beyond_the_line_and_fades_it_out(tmp_path):
+    """The model's answer is kept `grow` pixels beyond the painted line (so no seam is left on the line) and fades to the original over `feather` more: next to the line the numbers ARE the
+    answer's (all white here), far enough out they are the original's, and in between they are in between. A hard edge at the line itself would fail the first and the third."""
+    path, original, info = master(tmp_path)
+    mask_path = tmp_path / "mask.png"
+    mask = Image.new("L", (W // 4, H // 4), 0)
+    ImageDraw.Draw(mask).rectangle((100, 100, 199, 149), fill=255)  # a part 400 x 200 of the master's pixels, from (400, 400)
+    mask.save(mask_path)
+    answer_path = tmp_path / "answer.png"
+    window, _ = bigedit.window_of(master=path, info=info, mask_path=mask_path, grow=8, feather=12)
+    Image.new("RGB", (window.width, window.height), (255, 255, 255)).save(answer_path)
+    out, preview = tmp_path / "out.tif", tmp_path / "out.png"
+    bigedit.compose_master(path, info, mask_path, answer_path, 8, 12, out, preview)
+    result = T.read_window(out, T.inspect_master(out), (0, 0, W, H))
+    y = 500  # a row through the middle of the part
+    assert (result[y, 396] == 65535).all(), "4 pixels left of the line: inside the grown edge, the answer's"
+    middle = 400 - 8 - 6  # the middle of the fade: `grow` plus half the `feather` from the line
+    assert (result[y, middle] != original[y, middle]).any() and (result[y, middle] != 65535).any(), "in the fade: neither the original's nor the answer's"
+    assert (original[y, middle] < result[y, middle]).all() and (result[y, middle] < 65535).all(), "and between the two"
+    assert (result[y, 400 - 8 - 12 - 8] == original[y, 400 - 8 - 12 - 8]).all(), "beyond the edge: the original's"
+
+
 def test_a_window_at_an_edge_is_moved_not_shrunk():
     window = bigedit.window_for((W, H), (0, 0, 20, 20), 8, 12)
     assert window.box[0] == 0 and window.box[1] == 0

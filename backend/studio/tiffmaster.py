@@ -29,7 +29,6 @@ from math import ceil
 from pathlib import Path
 from typing import Iterator, Optional
 
-import numpy as np
 from PIL import Image
 
 # the TIFF tags that matter here (TIFF 6.0, and the ICC profile tag of the ICC specification)
@@ -71,6 +70,7 @@ class MasterInfo:
     @property
     def dtype(self) -> np.dtype:
         """The numpy type of one sample as the file stores it (its own byte order)."""
+        import numpy as np  # imported when a TIFF is worked on, not when the server starts (the API process stays light, DESIGN.md §49.2)
         return np.dtype(f"{self.byte_order}u2" if self.bits == 16 else "u1")
 
     @property
@@ -247,6 +247,7 @@ def check_box(info: MasterInfo, box: tuple[int, int, int, int]) -> tuple[int, in
 def read_window(path: Path, info: MasterInfo, box: tuple[int, int, int, int]) -> np.ndarray:
     """The pixels of `box` (left, top, right, bottom) as an array of (rows, columns, samples) in the file's numbers (16-bit stays 16-bit), read straight from the file: only the window's
     pages are touched. Native byte order, so the arithmetic on it is the plain kind."""
+    import numpy as np  # imported when a TIFF is worked on, not when the server starts (the API process stays light, DESIGN.md §49.2)
     left, top, right, bottom = check_box(info, box)
     out = np.empty((bottom - top, right - left, info.samples), dtype=info.dtype.newbyteorder("="))
     mapped = np.memmap(path, dtype=np.uint8, mode="r")
@@ -261,6 +262,7 @@ def read_window(path: Path, info: MasterInfo, box: tuple[int, int, int, int]) ->
 def patch_window(path: Path, info: MasterInfo, box: tuple[int, int, int, int], pixels: np.ndarray) -> None:
     """Write `pixels` (rows, columns, 3 or 4) into `box` of the file at `path`, **changing only the bytes of the first three samples of those pixels**: a fourth sample (an alpha), the
     pixels around the window, every tag, the profile and the EXIF are not touched. `path` must be a COPY of the master (the master itself is never opened for writing)."""
+    import numpy as np  # imported when a TIFF is worked on, not when the server starts (the API process stays light, DESIGN.md §49.2)
     left, top, right, bottom = check_box(info, box)
     if pixels.shape[:2] != (bottom - top, right - left) or pixels.shape[2] < 3:
         raise ValueError("The new pixels are not the size of the window.")
@@ -276,6 +278,7 @@ def patch_window(path: Path, info: MasterInfo, box: tuple[int, int, int, int], p
 # ---------------------------------------------------------------- 8 bits and 16 bits
 def to_8bit(pixels: np.ndarray) -> np.ndarray:
     """A window's numbers as 8-bit ones, for the model: 16-bit values divided by 257 and rounded (so 65535 is 255 and 257 is 1), 8-bit ones as they are. No colour conversion."""
+    import numpy as np  # imported when a TIFF is worked on, not when the server starts (the API process stays light, DESIGN.md §49.2)
     if pixels.dtype.itemsize == 1:
         return pixels
     return ((pixels.astype(np.uint32) + 128) // 257).astype(np.uint8)
@@ -283,6 +286,7 @@ def to_8bit(pixels: np.ndarray) -> np.ndarray:
 
 def from_8bit(pixels: np.ndarray, bits: int) -> np.ndarray:
     """8-bit numbers as the file's: 16-bit ones are the value times 257 (255 is 65535), the exact inverse of `to_8bit` on values that went through it."""
+    import numpy as np  # imported when a TIFF is worked on, not when the server starts (the API process stays light, DESIGN.md §49.2)
     return pixels.astype(np.uint16) * 257 if bits == 16 else pixels
 
 
@@ -290,6 +294,7 @@ def blend(original: np.ndarray, answer8: np.ndarray, alpha: np.ndarray, bits: in
     """The window with the model's answer put in through `alpha` (0 to 255, a rows-by-columns array): `(original * (255 - alpha) + answer * alpha) / 255`, rounded. **Exact at the
     ends**: where alpha is 0 the result is the original number and where it is 255 the answer's, so everything the mask says to keep is bit-for-bit what was in the file. Only the first
     three samples are blended; a fourth is passed through. Integer arithmetic, so there is no rounding of the originals' 16 bits."""
+    import numpy as np  # imported when a TIFF is worked on, not when the server starts (the API process stays light, DESIGN.md §49.2)
     answer = from_8bit(answer8, bits).astype(np.uint32)
     keep = original[..., :3].astype(np.uint32)
     weight = alpha.astype(np.uint32)[..., None]
@@ -304,6 +309,7 @@ def make_preview(path: Path, info: MasterInfo, long_side: int = 2048) -> Image.I
     """An 8-bit RGB picture of the whole TIFF for the page and the model, at most `long_side` pixels on its long side, made by averaging whole blocks of pixels (a box filter) in bands of
     rows so that the picture is never in memory at full size. Its colours are the file's numbers squeezed to 8 bits; **the profile is not applied**: the caller puts it in the PNG as a
     tag (`info.profile`), which a browser reads to show the colours right without any value changing."""
+    import numpy as np  # imported when a TIFF is worked on, not when the server starts (the API process stays light, DESIGN.md §49.2)
     factor = max(1, ceil(max(info.width, info.height) / long_side))
     out_w, out_h = ceil(info.width / factor), ceil(info.height / factor)
     preview = Image.new("RGB", (out_w, out_h))

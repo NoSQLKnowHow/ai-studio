@@ -246,6 +246,43 @@ def test_the_blend_keeps_every_number_the_mask_keeps_and_takes_every_number_it_g
     assert ((blended[partial] >= low) & (blended[partial] <= high)).all()  # between the two, never outside
 
 
+def test_the_server_does_not_load_numpy_until_a_tiff_is_worked_on():
+    """DESIGN.md §28.3 (criterion 101) keeps the API process light, and numpy is on its list of what it must not import. The TIFF modules are imported by the server at start-up, so they import
+    numpy only inside the functions that use it: a server that never sees a TIFF never loads it, and one that does loads it at the first pixel it reads."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = str(Path(__file__).resolve().parent.parent)
+    env = {**os.environ, "PYTHONPATH": root}
+    start = subprocess.run([sys.executable, "-c", "import studio.api, studio.jobs, studio.inputs, studio.tiffmaster, studio.bigedit, sys; sys.exit(1 if 'numpy' in sys.modules else 0)"],
+                           env=env, capture_output=True, text=True)
+    assert start.returncode == 0, start.stderr or "numpy was imported when the server's modules were"
+    used = subprocess.run([sys.executable, "-c", "import sys; from studio import tiffmaster as T; import numpy; T.to_8bit(numpy.zeros((1, 1, 3), dtype='<u2')); sys.exit(0 if 'numpy' in sys.modules else 1)"],
+                          env=env, capture_output=True, text=True)
+    assert used.returncode == 0, used.stderr
+
+
+@pytest.mark.parametrize("bits", [8, 16])
+def test_the_blend_rounds_to_the_nearest_number_checked_against_exact_fractions(bits):
+    """In between 0 and 255 the new number is the weighted mean, rounded to the NEAREST whole number (not down): checked on every alpha and a spread of numbers against the same mean worked out
+    with exact fractions, which share no code with the blend. A mix that is 99.6% the original must still be the original number, not one below it."""
+    from fractions import Fraction
+    top = (1 << bits) - 1
+    rng = np.random.default_rng(11)
+    original = rng.integers(0, top + 1, (16, 256, 3), dtype=np.uint16 if bits == 16 else np.uint8)
+    answer = rng.integers(0, 256, (16, 256, 3), dtype=np.uint8)
+    alpha = np.tile(np.arange(256, dtype=np.uint8), (16, 1))
+    got = T.blend(original, answer, alpha, bits)
+    scale = 257 if bits == 16 else 1
+    for y in range(0, 16, 5):
+        for x in range(256):
+            for c in range(3):
+                a = int(alpha[y, x])
+                mean = (Fraction(int(original[y, x, c])) * (255 - a) + Fraction(int(answer[y, x, c]) * scale) * a) / 255
+                assert int(got[y, x, c]) == int(mean + Fraction(1, 2)), (y, x, c, a)  # (the mean is never negative, so the integer part of mean + 1/2 is rounding to nearest)
+
+
 def test_the_blend_passes_a_fourth_sample_through_untouched():
     original = random_picture(10, 12, 4, 16, seed=3)
     blended = T.blend(original, random_picture(10, 12, 3, 8, seed=4), np.full((10, 12), 255, dtype=np.uint8), 16)

@@ -155,6 +155,26 @@ def test_a_tiff_streamed_in_pieces_is_the_same_file(client, tmp_path):
     assert (client.app.state.storage.staged / f"{response.json()['upload_id']}.tif").read_bytes() == data
 
 
+def test_a_disk_without_room_for_a_declared_size_is_told_before_the_file_is_stored(client, tmp_path, monkeypatch):
+    """A TIFF is kept as it is, then copied for each edit's result: the disk needs about three times its size. A body that says how big it is is judged by that before a byte is written."""
+    data, _ = tiff_file(tmp_path)
+    monkeypatch.setattr("studio.api.shutil.disk_usage", lambda path: type("U", (), {"free": len(data) * 2, "total": 1, "used": 1})())
+    response = client.post("/api/uploads", content=data, headers={"Content-Type": "image/tiff"})
+    assert response.status_code == 507 and "three times" in response.json()["detail"], response.text
+    assert list(client.app.state.storage.staged.iterdir()) == []
+    monkeypatch.setattr("studio.api.shutil.disk_usage", lambda path: type("U", (), {"free": len(data) * 3, "total": 1, "used": 1})())
+    assert client.post("/api/uploads", content=data, headers={"Content-Type": "image/tiff"}).status_code == 201, "three times its size is enough"
+
+
+def test_the_edge_limit_of_a_picture():
+    """64 for an ordinary picture whatever its size; for a master a sixteenth of the long side, never less than 64 and never more than 1024."""
+    assert localedit.edge_limit((100000, 100)) == 64 and localedit.edge_limit((100000, 100), False) == 64
+    assert localedit.edge_limit((800, 600), True) == 64
+    assert localedit.edge_limit((1500, 1000), True) == 93
+    assert localedit.edge_limit((11648, 8736), True) == 728
+    assert localedit.edge_limit((60000, 40000), True) == 1024
+
+
 def test_the_capabilities_say_how_big_a_master_may_be(client):
     assert client.get("/api/capabilities").json()["limits"]["master"] == {"max_mb": 1500, "max_mp": 250}
 
@@ -246,6 +266,17 @@ def test_a_mask_of_another_shape_is_refused_at_the_mask_for_a_master_too(client,
     response = client.post("/api/runs", json={"mode": "edit", "prompt": "x", "input_images": [{"upload_id": up["upload_id"]}, {"upload_id": mask["upload_id"], "role": "mask"}],
                                               "options": {"steps": 3, "local_edit": {"base": 1}}})
     assert response.status_code == 422 and "shape" in response.text.lower()
+
+
+def test_a_tiff_that_is_not_the_picture_it_was_added_as_is_refused_and_can_be_added_again(client, tmp_path):
+    """The page and the database say one size and the file on the disk another (a file swapped or damaged since): the window would be worked out for the wrong picture, so the edit is refused
+    in words, at the picture, before anything is queued."""
+    up, _, _ = upload_master(client, tmp_path)
+    (client.app.state.storage.staged / f"{up['upload_id']}.tif").write_bytes(tiff_file(tmp_path, "other.tif", array=random_picture(500, 750, 3, 16, seed=9))[0])
+    mask = stage(client, mask_png())
+    response = client.post("/api/runs", json={"mode": "edit", "prompt": "x", "input_images": [{"upload_id": up["upload_id"]}, {"upload_id": mask["upload_id"], "role": "mask"}],
+                                              "options": {"steps": 3, "local_edit": {"base": 1}}})
+    assert response.status_code == 422 and "not the picture it was added as" in response.text and "Add it again" in response.text, response.text
 
 
 def test_a_disk_without_room_for_the_result_is_told_before_the_run_is_queued(client, tmp_path, monkeypatch):
