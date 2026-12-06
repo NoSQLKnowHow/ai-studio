@@ -224,6 +224,15 @@ def main() -> int:
             print("check_image: music import failed:\n" + music.stderr[-4000:], file=sys.stderr, flush=True)
         else:
             notes.append(f"music worker: diffusers {music.stdout.split()[0]} from {music_libs}")
+            # Stable Audio 3.0 and ACE-Step 1.5 (DESIGN.md section 51): a pipeline class that cannot be imported is not a failed build (the Music tab then shows that model as unavailable, with
+            # the reason, and the other models still work), so it is a note and never a problem.
+            extra = ("from studio.pipelines.real_music_diffusers import RealStableAudioMusic, RealAceStepMusic, import_runtime; "
+                     "[print(c.label + ': ' + ('ok' if import_runtime(c.class_name, c.label) else '?')) for c in (RealStableAudioMusic, RealAceStepMusic)]")
+            more = subprocess.run([sys.executable, "-c", extra], capture_output=True, text=True, env=env)
+            if more.returncode:
+                notes.append("music models: " + ((more.stderr.strip().splitlines() or ["(no message)"])[-1])[:300])
+            else:
+                notes.append("music models: " + ", ".join(line.strip() for line in more.stdout.splitlines()))
     else:
         notes.append("STUDIO_MUSIC_LIBS is not set (outside the image?), skipped the music import check")
 

@@ -58,12 +58,13 @@ class DiffusersMusicPipeline:
     class_name = ""  # the diffusers class
     label = ""  # the model's name, for messages
     gated = False  # the files need a Hugging Face login and acceptance of the model's terms
+    default_dtype = "bfloat16"  # the precision of the example on the model's own card
 
-    def __init__(self, model: str, hub_mode: str = "auto", device: str = "cuda", dtype: str = "bfloat16"):
+    def __init__(self, model: str, hub_mode: str = "auto", device: str = "cuda", dtype: str = ""):
         self.model = model
         self.hub_mode = hub_mode
         self.device = device  # "cuda" for real; a test with a tiny model may use "cpu" (float32)
-        self.dtype = dtype
+        self.dtype = dtype or self.default_dtype
         self._pipe: Any = None
         self._torch: Any = None
 
@@ -146,6 +147,7 @@ class RealStableAudioMusic(DiffusersMusicPipeline):
     class_name = "StableAudio3Pipeline"
     label = "Stable Audio 3.0"
     gated = True
+    default_dtype = "float16"  # as the example in its diffusers pipeline and on its card: `torch_dtype=torch.float16`
 
     def call(self, pipe: Any, job: MusicJob, generator: Any, on_step: Any) -> Any:
         return pipe(job.prompt, duration=float(job.duration), num_inference_steps=job.steps, generator=generator, callback_on_step_end=on_step, output_type="np")

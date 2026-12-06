@@ -257,6 +257,7 @@ class FakeGenerator:
 
 class FakeTorch:
     float32 = "float32"
+    float16 = "float16"
     bfloat16 = "bfloat16"
     Generator = FakeGenerator
 
@@ -339,6 +340,15 @@ def test_ace_step_gets_the_lyrics_or_the_tag_and_the_length_in_seconds(stand_in,
     assert other_way.calls[-1][1]["lyrics"] == "", "STUDIO_MUSIC_ACE_INSTRUMENTAL=empty asks the other way"
     _, _, sung = made(pipeline, lyrics="[Verse]\nla la")
     assert sung.calls[-1][1]["lyrics"] == "[Verse]\nla la", "lyrics that are words are never replaced"
+
+
+def test_each_model_loads_in_the_precision_of_its_own_example(stand_in):
+    """Stable Audio's card and pipeline example use float16; ACE-Step's use bfloat16. A different one is asked for by naming it."""
+    for cls, expected in ((RD.RealStableAudioMusic, "float16"), (RD.RealAceStepMusic, "bfloat16")):
+        pipeline = cls("some/repo", hub_mode="offline", device="cpu")
+        pipeline.load()
+        assert FakeDiffusersPipeline.instances[-1].loaded[1]["torch_dtype"] == expected
+    assert RD.RealStableAudioMusic("some/repo", dtype="float32").dtype == "float32"
 
 
 def test_cancel_raised_in_the_progress_callback_passes_through_the_pipeline(stand_in):
