@@ -170,9 +170,13 @@ export function maskWords(mask: TrayMask | null | undefined): string | null {
   return mask.state === "uploading" ? `${words}, uploading` : words;
 }
 
-/** The edge a past run used, as the tray holds it, from its `local_edit` option and the picture's size. */
-export function edgeOfRun(option: { grow: number; feather: number }, width: number, height: number, limits: EdgeLimits): Edge {
-  return edgeOf(option, width, height, limits);
+/** The edge a past run used, as the tray holds it, from its `local_edit` option and the picture it is being put back on (Reuse, DESIGN.md §48.6).
+ *
+ *  It is judged by the limits THAT picture has: a TIFF master's are wider (a sixteenth of its long side, §49.7). Judged by the ordinary ones, the Soft edge a hundred-megapixel
+ *  TIFF was edited with (91 and 137 pixels) and its Very soft one (182 and 364) would both be held to 64 and could not be told apart, so Reuse would put back the wrong edge and
+ *  the next run would not repeat the one it was meant to. The picture is passed whole, so the master is not a separate flag a caller can forget. */
+export function edgeOfRun(option: { grow: number; feather: number }, picture: { width: number; height: number; master?: unknown }, limits: EdgeLimits): Edge {
+  return edgeOf(option, picture.width, picture.height, edgeLimitsFor(limits, picture.width, picture.height, !!picture.master));
 }
 
 /** The place the result's shape follows when Size is Auto: the chosen image, or by default the last (the pipeline's

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
 import type { ChatListItem, Comparison, Preference, PromptCard, PromptDetail, PromptVersion } from "./builderTypes";
@@ -28,7 +28,17 @@ const counts = (over: Partial<typeof ZERO_COUNTS> = {}) => ({ ...ZERO_COUNTS, ..
 
 const radio = (name: RegExp | string) => screen.getByRole("radio", { name });
 const toPrompts = async () => fireEvent.click(await screen.findByRole("radio", { name: "Prompts" }));
-const openCard = async (title = "Lighthouse") => fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${title}`) }));
+// Opening a card loads the prompt and then shows it. The view that appears runs a few effects of its own right after it is drawn: it clears the ticked versions and sets the Title
+// and Tags boxes from the prompt. A test that typed or ticked in that same instant had its input wiped, so the blur or the second tick reached a box that had just been reset and
+// nothing was sent: about one full run in thirty failed that way, and only while the machine was busy (the browser tests running alongside), because Testing Library's wait can end
+// before React has flushed those effects. So: wait for the view, then let React finish (act) before the test touches it.
+// (`opens: false` for the one test where the prompt cannot be opened and there is no view to wait for.)
+const openCard = async (title = "Lighthouse", { opens = true } = {}) => {
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${title}`) }));
+  if (!opens) return;
+  await screen.findByRole("region", { name: /^Prompt “/ });
+  await act(async () => {});
+};
 const lastCall = (fn: { mock: { calls: unknown[][] } }) => fn.mock.calls[fn.mock.calls.length - 1];
 
 // ------------------------------------------------------------------ chats and the bin (criterion 246)
@@ -421,7 +431,7 @@ describe("a prompt opened", () => {
   it("says when it could not be opened", async () => {
     setup(openedApi({ getPrompt: vi.fn(async () => { throw new ApiError("That prompt is gone.", 404, "prompt_not_found"); }) }));
     await toPrompts();
-    await openCard();
+    await openCard("Lighthouse", { opens: false });
     expect((await screen.findByRole("alert")).textContent).toContain("That prompt is gone.");
   });
 
