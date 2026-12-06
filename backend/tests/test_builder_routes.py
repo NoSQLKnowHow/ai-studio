@@ -34,18 +34,21 @@ def assert_no_address(ollama: FakeOllama, *texts: str) -> None:
 def test_with_no_address_the_tab_says_it_is_not_set_up_and_how(client):
     body = client.get("/api/builder/status").json()
     assert body == {
-        "configured": False, "reachable": False, "model": "", "vision": False, "think": "on", "hint": None,
-        "message": "The Prompt builder needs an Ollama server. Set STUDIO_OLLAMA_URL and STUDIO_OLLAMA_MODEL in .env, then restart.",
+        "configured": False, "reachable": False, "model": "qwen4", "vision": False, "think": "on", "hint": None,
+        "message": "The Prompt builder needs an Ollama server. Set STUDIO_OLLAMA_URL in .env (it uses qwen4 unless STUDIO_OLLAMA_MODEL names another), then run `docker compose up -d`.",
     }
     for method, path in (("post", "/api/builder/test"), ("post", "/api/builder/unload")):
         response = getattr(client, method)(path)
         assert response.status_code == 409 and response.json()["code"] == "builder_not_configured"
 
 
-def test_an_address_without_a_model_is_not_set_up_either(client_factory, ollama):
+def test_an_address_alone_sets_it_up_with_qwen4_and_says_when_ollama_does_not_have_it(client_factory, ollama):
+    # (DESIGN.md 50.6) Before 1.30's follow-up an empty model name meant "not set up". The model is qwen4 unless another is named, so the address is what sets the tab up; and a server that
+    # does not have qwen4 is told in words, with the names it does have (the shared fake Ollama has only qwen3.8:27b).
     client = client_factory(ollama_url=ollama.url)
-    assert client.get("/api/builder/status").json()["configured"] is False
-    assert ollama.requests == []  # and nothing was asked of the server
+    body = client.get("/api/builder/status").json()
+    assert body["configured"] is True and body["reachable"] is True and body["model"] == "qwen4"
+    assert body["message"] == "Ollama doesn't have the model qwen4." and "qwen3.8:27b" in body["hint"]
 
 
 # ------------------------------------------------------------------ set up
@@ -158,7 +161,7 @@ def test_nothing_is_unloaded_by_the_studio_on_its_own(builder_client, ollama):
 # ------------------------------------------------------------------ the capabilities
 def test_the_capabilities_say_whether_the_builder_is_set_up_and_what_is_known(client_factory, ollama):
     off = client_factory().get("/api/capabilities").json()
-    assert off["builder"] == {"available": False, "configured": False, "reachable": None, "model": "", "vision": None}
+    assert off["builder"] == {"available": False, "configured": False, "reachable": None, "model": "qwen4", "vision": None}
     client = client_factory(ollama_url=ollama.url, ollama_model=MODEL)
     before = client.get("/api/capabilities").json()["builder"]
     assert before == {"available": True, "configured": True, "reachable": None, "model": MODEL, "vision": None}  # not asked yet: not guessed
@@ -207,6 +210,51 @@ def test_a_name_without_its_tag_is_told_which_names_of_that_family_ollama_has(cl
         body = client.post("/api/builder/test").json()
     assert body["model_present"] is False
     assert "ollama pull qwen4." in body["hint"] and "qwen4:8b, qwen4:32b" in body["hint"] and "llama3" not in body["hint"] and "ollama list" in body["hint"]
+
+
+def test_a_bare_name_finds_the_one_tag_ollama_has_and_every_call_uses_that_name(client_factory):
+    """DESIGN.md 50.6. `qwen4` is what the person set and `qwen4:8b` is all Ollama has of it: the tab says it is ready with the tag, and the calls (the question about the model, the chat, the
+    unload) go out under the name Ollama knows: a chat for `qwen4` would be refused by it, and an unload of `qwen4` would miss the `qwen4:8b` that is in memory."""
+    with FakeOllama(models=("llama3:8b", "qwen4:8b")) as server:
+        client = client_factory(ollama_url=server.url, ollama_model="qwen4")
+        service = client.app.state.builder
+        assert service.model == "qwen4", "before anything has looked at Ollama, the name is what was set (and nothing is asked of the network to say it)"
+        status = client.get("/api/builder/status").json()
+        assert status["model"] == "qwen4:8b" and status["message"] is None and status["hint"] is None and status["reachable"] is True
+        test = client.post("/api/builder/test").json()
+        assert test["model"] == "qwen4:8b" and test["model_present"] is True and test["hint"] is None
+        assert client.get("/api/capabilities").json()["builder"]["model"] == "qwen4:8b"
+        assert {call["body"]["model"] for call in server.calls("/api/show")} == {"qwen4:8b"}, "what Ollama is asked about the model is asked under its own name"
+        assert service.model_for(False) == "qwen4:8b"
+        list(service.chat(service.model_for(False), [{"role": "user", "content": "a lighthouse"}], think=None, schema=None))
+        [chat] = [call for call in server.calls("/api/chat") if call["body"].get("messages")]
+        assert chat["body"]["model"] == "qwen4:8b"
+        assert client.post("/api/builder/unload").json()["unloaded"] == ["qwen4:8b"]
+        assert [call["body"]["model"] for call in server.calls("/api/chat") if call["body"].get("messages") == []] == ["qwen4:8b"]
+
+
+def test_with_no_model_named_the_default_qwen4_finds_its_tag(client_factory):
+    # the address alone sets the tab up (the model is qwen4), and on a server that has one qwen4 it simply works
+    with FakeOllama(models=("qwen4:8b",)) as server:
+        status = client_factory(ollama_url=server.url).get("/api/builder/status").json()
+    assert status["configured"] is True and status["model"] == "qwen4:8b" and status["message"] is None
+
+
+def test_a_name_that_cannot_be_resolved_stays_as_set_and_is_refused_in_words(client_factory):
+    with FakeOllama(models=("qwen4:8b", "qwen4:32b")) as server:  # two tags: not chosen between
+        client = client_factory(ollama_url=server.url, ollama_model="qwen4")
+        status = client.get("/api/builder/status").json()
+        assert status["model"] == "qwen4" and status["message"] == "Ollama doesn't have the model qwen4." and "qwen4:8b, qwen4:32b" in status["hint"]
+        assert client.app.state.builder.model_for(False) == "qwen4"
+    with FakeOllama(models=("qwen4:8b",)) as server:  # a tagged name is never swapped for another tag
+        status = client_factory(ollama_url=server.url, ollama_model="qwen4:32b").get("/api/builder/status").json()
+        assert status["model"] == "qwen4:32b" and status["message"] == "Ollama doesn't have the model qwen4:32b."
+
+
+def test_an_ollama_that_cannot_be_reached_leaves_the_name_as_set(client_factory):
+    client = client_factory(ollama_url="http://127.0.0.1:9", ollama_model="qwen4")  # nothing listens on the discard port
+    status = client.get("/api/builder/status").json()
+    assert status["reachable"] is False and status["model"] == "qwen4" and client.app.state.builder.model == "qwen4"
 
 
 def test_the_hint_lists_what_ollama_has_when_nothing_is_close_and_says_when_there_is_more(client_factory):

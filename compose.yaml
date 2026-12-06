@@ -93,7 +93,7 @@ services:
       STUDIO_UPSCALER_DEVICE: ${STUDIO_UPSCALER_DEVICE:-auto}
       # The Prompt builder (the fourth tab, DESIGN.md section 37) talks to an Ollama server on your network. Empty address = the tab says how to set it up.
       STUDIO_OLLAMA_URL: ${STUDIO_OLLAMA_URL:-}
-      STUDIO_OLLAMA_MODEL: ${STUDIO_OLLAMA_MODEL:-}
+      STUDIO_OLLAMA_MODEL: ${STUDIO_OLLAMA_MODEL:-qwen4}
       STUDIO_OLLAMA_VISION_MODEL: ${STUDIO_OLLAMA_VISION_MODEL:-}
       STUDIO_OLLAMA_KEEP_ALIVE: ${STUDIO_OLLAMA_KEEP_ALIVE:-5m}
       STUDIO_OLLAMA_NUM_CTX: ${STUDIO_OLLAMA_NUM_CTX:-32768}

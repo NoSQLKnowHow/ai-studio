@@ -57,9 +57,23 @@ def model_present(models: list[str], wanted: str) -> bool:
     return bool(wanted) and (wanted in models or (":" not in wanted and f"{wanted}:latest" in models))
 
 
+def resolve_model(wanted: str, installed: list[str]) -> str:
+    """The name to use for the model the person set, given what Ollama lists (DESIGN.md §50.6).
+
+    A name Ollama has, exactly as written or as `name:latest` (how Ollama itself reads a bare name), is used as it is. A BARE name (no tag) that Ollama has under exactly ONE tag of that
+    family (`qwen4` where only `qwen4:8b` is installed) is that one: the person named the family, and Ollama gives no other reading of it. With two tags or more nothing is chosen (which
+    size is the person's to say, and the refusal names them), and neither is anything chosen for a name that has a tag, or for one Ollama does not have at all: the name comes back as it
+    was, and the caller refuses it in words (`missing_model_hint`)."""
+    if not wanted or model_present(installed, wanted):
+        return wanted
+    # (an installed name's family is what comes before its tag, so a `wanted` that HAS a tag is never equal to one: a tagged name is never swapped, and needs no check of its own)
+    same_family = [name for name in installed if name.split(":")[0] == wanted]
+    return same_family[0] if len(same_family) == 1 else wanted
+
+
 def missing_model_hint(wanted: str, installed: list[str]) -> str:
     """What to do about a model Ollama does not have (DESIGN.md §50.2): pull it, and, when Ollama is listing models, which ones it HAS: the commonest slip is a name without the tag it was
-    installed under (`qwen4` for `qwen4:8b`), so a model of the same family is named first as the likeliest. The names come from Ollama and are cleaned; the studio never picks one for the person."""
+    installed under (`qwen4` for `qwen4:8b`), so a model of the same family is named first as the likeliest. The names come from Ollama and are cleaned. (When the family has exactly one tag the studio uses it by itself, `resolve_model`; this is for the rest: two or more, or none.)"""
     hint = f"Pull it on the Ollama machine: ollama pull {wanted}"
     if not installed:
         return hint

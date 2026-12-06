@@ -18,14 +18,17 @@ def env(**values: str) -> dict[str, str]:
 
 def test_by_default_the_builder_is_not_set_up_and_its_numbers_are_the_specs():
     s = Settings.from_env({})
-    assert (s.ollama_url, s.ollama_model, s.ollama_vision_model) == ("", "", "")
+    assert (s.ollama_url, s.ollama_model, s.ollama_vision_model) == ("", "qwen4", ""), "qwen4 is the model unless another is named (DESIGN.md 50.6); no address is what leaves the tab not set up"
     assert s.builder_configured is False
     assert (s.ollama_keep_alive, s.ollama_num_ctx, s.ollama_think) == ("5m", 32768, "on")  # §37.4, §37.6 choices 14 and 19
     assert (s.ollama_timeout_s, s.ollama_max_reply_s, s.builder_at_once, s.builder_llm) == (120, 900, 1, "real")  # choice 18, rule 9
 
 
-def test_it_is_set_up_only_with_an_address_and_a_model_or_the_scripted_model():
-    assert Settings.from_env(env(studio_ollama_url=f"http://{SECRET}:11434")).builder_configured is False  # no model named
+def test_it_is_set_up_by_its_address_with_qwen4_unless_another_model_is_named_or_the_scripted_model():
+    alone = Settings.from_env(env(studio_ollama_url=f"http://{SECRET}:11434"))
+    assert alone.builder_configured is True and alone.ollama_model == "qwen4", "an address alone is enough: the model is qwen4"
+    assert Settings.from_env(env(studio_ollama_url=f"http://{SECRET}:11434", studio_ollama_model="")).ollama_model == "qwen4", "an empty setting (what compose passes for an unset one) is the default"
+    assert Settings.from_env(env(studio_ollama_url=f"http://{SECRET}:11434", studio_ollama_model="  qwen4:8b ")).ollama_model == "qwen4:8b", "a named model wins, and is trimmed"
     assert Settings.from_env(env(studio_ollama_model="qwen3.8:27b")).builder_configured is False  # no address
     assert Settings.from_env(env(studio_ollama_url=f"http://{SECRET}:11434", studio_ollama_model="qwen3.8:27b")).builder_configured is True
     assert Settings.from_env(env(studio_builder_llm="fake")).builder_configured is True  # the tests' scripted model needs neither

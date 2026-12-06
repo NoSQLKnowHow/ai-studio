@@ -12,7 +12,7 @@ export const DETAILS: Detail[] = ["short", "normal", "rich"];
 
 /** The words the page, the tests and the browser tests all use. */
 export const WORDS = {
-  notSetUp: "The Prompt builder needs an Ollama server. Set STUDIO_OLLAMA_URL and STUDIO_OLLAMA_MODEL in .env, then restart.",
+  notSetUp: "The Prompt builder needs an Ollama server. Set STUDIO_OLLAMA_URL in .env (it uses qwen4 unless STUDIO_OLLAMA_MODEL names another), then run `docker compose up -d`.",
   nothingChanged: "Nothing changed.",
   waiting: "Waiting for another reply…",
   busyImages: "An image is being made, so replies may be slower.",

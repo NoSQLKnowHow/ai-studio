@@ -75,7 +75,7 @@ class Settings:
     # The Prompt builder (DESIGN.md §37.4). The address of the person's Ollama is read from their own `.env` and from nowhere else; it is kept out of
     # `repr` (so that a settings object that finds its way into a log line does not carry it) and is never put in a message the server sends (§37.3 rule 12).
     ollama_url: str = field(default="", repr=False)  # "" = the Prompt builder is not set up
-    ollama_model: str = ""  # the model that writes the prompts; "" = not set up
+    ollama_model: str = "qwen4"  # the model that writes the prompts (DESIGN.md §50.6): qwen4 unless STUDIO_OLLAMA_MODEL names another; a name with no tag finds the one tag Ollama has of it. The builder is set up by its ADDRESS (`ollama_url`)
     ollama_vision_model: str = ""  # the model used when a picture is attached; "" = the main model, if it reports it can look at pictures
     ollama_keep_alive: str = "5m"  # sent on every request: how long Ollama keeps its model in memory afterwards ("0" = unload at once)
     ollama_num_ctx: int = 32768  # the context window asked for, in tokens (§37.6 choice 19)
@@ -379,7 +379,7 @@ class Settings:
             upscaler_device=upscaler_device,
             vector_job_command=vector_job_command,
             ollama_url=ollama_url,
-            ollama_model=env.get("STUDIO_OLLAMA_MODEL", "").strip(),
+            ollama_model=env.get("STUDIO_OLLAMA_MODEL", "").strip() or cls.ollama_model,  # (empty, as compose passes an unset one, is the default)
             ollama_vision_model=env.get("STUDIO_OLLAMA_VISION_MODEL", "").strip(),
             ollama_keep_alive=keep_alive,
             ollama_num_ctx=integer("STUDIO_OLLAMA_NUM_CTX", cls.ollama_num_ctx, 512, 1_048_576),

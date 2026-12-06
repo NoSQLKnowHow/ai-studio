@@ -16,11 +16,11 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from ..config import Settings
-from .ollama import OllamaClient, OllamaError, missing_model_hint, model_present
+from .ollama import OllamaClient, OllamaError, missing_model_hint, model_present, resolve_model
 
 STATUS_TTL_S = 10.0  # how long a status answer is reused
 FAKE_MODEL = "fake-builder"
-NOT_SET_UP = "The Prompt builder needs an Ollama server. Set STUDIO_OLLAMA_URL and STUDIO_OLLAMA_MODEL in .env, then restart."
+NOT_SET_UP = "The Prompt builder needs an Ollama server. Set STUDIO_OLLAMA_URL in .env (it uses qwen4 unless STUDIO_OLLAMA_MODEL names another), then run `docker compose up -d`."
 
 
 @dataclass
@@ -34,6 +34,7 @@ class Probe:
     vision: bool = False
     vision_model_present: bool = False
     context_length: Optional[int] = None
+    model: str = ""  # the name the studio uses for the model that writes the prompts: the one that was set, or the one tag Ollama has of it (`resolve_model`); "" until something has looked
     thinking: Optional[bool] = None  # whether Ollama says the model can think (its `thinking` capability); None when it did not say (an older Ollama, or no model to ask about)
     error: Optional[OllamaError] = None
 
@@ -57,7 +58,13 @@ class BuilderService:
 
     @property
     def model(self) -> str:
-        return FAKE_MODEL if self.fake else self.settings.ollama_model
+        """The model that writes the prompts, by the name Ollama knows it by: what was set, or, for a bare name (`qwen4`) that Ollama has under one tag (`qwen4:8b`), that tag (§50.6). The
+        name comes from the last look at Ollama (never a call of its own: this is read all over, and `cached()` promises none); before anything has looked, or when Ollama could not be
+        reached, it is what was set."""
+        if self.fake:
+            return FAKE_MODEL
+        last = self._last[1] if self._last is not None else None
+        return last.model if last is not None and last.model else self.settings.ollama_model
 
     def think(self, override: Optional[bool] = None) -> Optional[bool]:
         """The `think` value to send with a chat call (DESIGN.md §37.4, criterion 253): a message's own Think switch wins; otherwise the setting
@@ -102,14 +109,15 @@ class BuilderService:
             models = self.client.models()
         except OllamaError as exc:
             return Probe(reachable=False, error=exc)
-        present = model_present(models, self.settings.ollama_model)
-        shown = self.client.show(self.settings.ollama_model) if present else None
+        name = resolve_model(self.settings.ollama_model, models)  # (`qwen4` is `qwen4:8b` when that is the one qwen4 Ollama has)
+        present = model_present(models, name)
+        shown = self.client.show(name) if present else None
         vision_model = self.settings.ollama_vision_model
         vision_present = bool(vision_model) and model_present(models, vision_model)
         # a vision model of its own, if it is there, or the main model if Ollama says it reports the ability (a hint: §37.1)
         vision = vision_present or bool(shown and "vision" in shown["capabilities"])
         thinking = ("thinking" in shown["capabilities"]) if shown and shown["capabilities"] else None  # (an Ollama that lists no capabilities at all has not said either way)
-        return Probe(reachable=True, version=version, models=models, model_present=present, vision=vision, vision_model_present=vision_present,
+        return Probe(reachable=True, version=version, models=models, model=name, model_present=present, vision=vision, vision_model_present=vision_present,
                      context_length=shown["context_length"] if shown else None, thinking=thinking)
 
     def probe(self, *, fresh: bool = False) -> Probe:
@@ -164,9 +172,9 @@ class BuilderService:
         if self.fake:
             return {"ok": True, "unloaded": [FAKE_MODEL]}
         assert self.client is not None
-        names = [self.settings.ollama_model]
+        names = [self.model]  # (the name Ollama knows it by: asking it to unload `qwen4` would miss the `qwen4:8b` that is in memory)
         vision = self.settings.ollama_vision_model
-        if vision and vision != self.settings.ollama_model:
+        if vision and vision != self.model:
             names.append(vision)
         done: list[str] = []
         for name in names:

@@ -12,7 +12,7 @@ import time
 import pytest
 from fake_ollama import FakeOllama
 
-from studio.builder.ollama import OllamaClient, OllamaError, clean_text, keep_alive_value, model_present
+from studio.builder.ollama import OllamaClient, OllamaError, clean_text, keep_alive_value, model_present, resolve_model
 
 
 def client_for(fake: FakeOllama, **over) -> OllamaClient:
@@ -38,6 +38,23 @@ def test_a_model_name_without_a_tag_means_latest():
     assert not model_present(["llama3:8b"], "llama3")
     assert not model_present(["a:b"], "")
     assert not model_present([], "qwen3.8:27b")
+
+
+@pytest.mark.parametrize("wanted, installed, expected, why", [
+    ("qwen4", ["llama3:8b", "qwen4:8b"], "qwen4:8b", "a bare name with ONE tag of that family is that tag"),
+    ("qwen4", ["qwen4:8b", "qwen4:32b"], "qwen4", "two tags: which size is the person's to say, so nothing is chosen"),
+    ("qwen4", ["qwen4:latest", "qwen4:8b"], "qwen4", "a bare name Ollama has (as :latest) is used as it is, however many other tags there are"),
+    ("qwen4", ["qwen4:latest"], "qwen4", "...and a lone :latest is the name itself"),
+    ("qwen4", ["llama3:8b"], "qwen4", "no model of that family: the name comes back, and the caller refuses it in words"),
+    ("qwen4", [], "qwen4", "nothing installed"),
+    ("qwen4:32b", ["qwen4:8b"], "qwen4:32b", "a name WITH a tag is never swapped for another tag"),
+    ("qwen4:8b", ["qwen4:8b"], "qwen4:8b", "a name Ollama has is used exactly"),
+    ("qwen", ["qwen4:8b"], "qwen", "the family is the whole name before the tag: qwen is not qwen4"),
+    ("qwen4", ["library/qwen4:8b"], "qwen4", "a name under a namespace is another name (the studio does not guess)"),
+    ("", ["qwen4:8b"], "", "no name stays no name"),
+])
+def test_a_bare_model_name_finds_the_one_tag_ollama_has_and_nothing_else_is_chosen(wanted, installed, expected, why):
+    assert resolve_model(wanted, installed) == expected, why
 
 
 def test_keep_alive_goes_as_a_number_of_seconds_or_as_the_duration_text():
