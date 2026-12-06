@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import secrets
+import shutil
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -41,6 +43,7 @@ from . import vector as vector_mod
 from .fourk import NotEligible
 from . import inputs as inputs_mod
 from . import localedit
+from . import tiffmaster
 from .jobs import (
     ImageNotFound, InputStorageError, JobManager, ModelRefused, PictureConflict, ProjectNameTaken, ProjectNotFound, PromptRefRefused, QueueFull, QueueMoveRefused, RunAlwaysKept, RunConflict, RunNotFound,
     VariationRefused,
@@ -310,7 +313,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 "input_images": {"min": 1, "max": settings.max_input_images},
                 # a local edit (DESIGN.md §48): the edge's limits and defaults, so that the page's controls say the same numbers as the server's checks
                 "local_edit": {"grow": {"min": 0, "max": localedit.GROW_MAX, "default": localedit.GROW_DEFAULT},
-                               "feather": {"min": 0, "max": localedit.FEATHER_MAX, "default": localedit.FEATHER_DEFAULT}},
+                               "feather": {"min": 0, "max": localedit.FEATHER_MAX, "default": localedit.FEATHER_DEFAULT},
+                               "big_edge_divisor": localedit.BIG_EDGE_DIVISOR},  # a picture of a hundred megapixels may have an edge up to its long side over this (§49.5)
+                # a big TIFF is kept as it is (DESIGN.md §49.4): the biggest file and the most megapixels, so that the page can say so before it starts to send one
+                "master": {"max_mb": settings.max_master_mb, "max_mp": settings.max_master_mp},
                 "draft": {"long_side": settings.draft_size, "steps": settings.draft_steps},
                 "edit_warn_units": settings.edit_warn_units,
                 "bin_days": settings.bin_days,
@@ -411,20 +417,74 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 return too_big
         return bytes(data)
 
+    async def read_upload(request: Request) -> Any:
+        """The body of an upload. An ordinary picture is read into memory as it always was (up to STUDIO_MAX_UPLOAD_MB). **A TIFF**, told by its first bytes, is streamed to a file in the
+        staging folder (up to STUDIO_MAX_MASTER_MB) and never held in memory: a hundred-megapixel 16-bit file is 600 MB. Returns the bytes, or the path of that file, or the 413 / 507
+        response (the disk must have room for the file, a copy of it for the run, and the result, which a local edit writes as a copy)."""
+        storage: Storage = request.app.state.storage
+        stream = request.stream().__aiter__()
+        head = bytearray()
+        try:
+            while len(head) < 8:  # enough to see what kind of file this is
+                head += await stream.__anext__()
+        except StopAsyncIteration:
+            pass
+        is_tiff = tiffmaster.looks_like_tiff(bytes(head))
+        megabytes = settings.max_master_mb if is_tiff else settings.max_upload_mb
+        limit = megabytes * 1024 * 1024
+        too_big = _error(413, f"The file is larger than {megabytes} MB." + (" (STUDIO_MAX_MASTER_MB raises the limit for a TIFF.)" if is_tiff else ""), "too_large")
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > limit:
+            return too_big
+        if not is_tiff:
+            data = bytearray(head)
+            async for chunk in stream:
+                data += chunk
+                if len(data) > limit:
+                    return too_big
+            return bytes(data)
+        if declared.isdigit():
+            free = await asyncio.to_thread(lambda: shutil.disk_usage(storage.staged).free)
+            if free < 3 * int(declared):
+                return _error(507, f"The disk has {free / 1e9:.1f} GB free; a {int(declared) / 1e9:.1f} GB TIFF needs about three times its size (the file, a copy for the run, and the result).", "storage_full")
+        part = storage.staged / f"{secrets.token_hex(16)}.tif.part"  # in the staging folder, so that it is moved into place on the same disk (a `.part` is swept up after a crash)
+        written = len(head)
+        try:
+            with open(part, "wb") as out:
+                out.write(head)
+                async for chunk in stream:
+                    written += len(chunk)
+                    if written > limit:
+                        part.unlink(missing_ok=True)
+                        return too_big
+                    await asyncio.to_thread(out.write, chunk)  # off the event loop: a disk can be slow
+        except OSError as exc:
+            part.unlink(missing_ok=True)
+            return _error(507, f"The TIFF could not be stored: {exc.strerror or exc}", "storage_full")
+        except BaseException:  # the browser went away in the middle (or the server is stopping): no half file is left
+            part.unlink(missing_ok=True)
+            raise
+        return part
+
     @app.post("/api/uploads", status_code=201)
     async def upload_image(request: Request) -> Any:
         """Stage one image for an edit. The file itself is the request body (not multipart: one image per call, the
         size can be capped while it streams in, and `curl --data-binary @photo.jpg` is all it takes). The type is
-        decided by decoding it, never by the Content-Type header."""
-        data = await read_limited_body(request)
+        decided by decoding it, never by the Content-Type header. A TIFF is kept as it came (a "master", DESIGN.md §49.4)."""
+        data = await read_upload(request)
         if isinstance(data, JSONResponse):
             return data
         try:
+            if isinstance(data, Path):
+                return await asyncio.to_thread(inputs_mod.store_master, request.app.state.db, request.app.state.storage, data, settings.max_master_mp)
             return await asyncio.to_thread(inputs_mod.store_upload, request.app.state.db, request.app.state.storage, data)
         except inputs_mod.UploadError as exc:
             return _error(exc.status, exc.message, {413: "too_large", 415: "unsupported_type"}.get(exc.status, "unreadable"))
         except OSError as exc:
             return _error(507, f"The image could not be stored: {exc.strerror or exc}", "storage_full")
+        finally:
+            if isinstance(data, Path):
+                data.unlink(missing_ok=True)  # moved into place when it was taken; what is left is a refused or failed file
 
     @app.delete("/api/uploads/{upload_id}", status_code=204)
     async def delete_upload(upload_id: str, request: Request) -> Response:
@@ -865,6 +925,29 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 )
                 headers["Content-Disposition"] = content_disposition(thumbnail_filename(name), default="thumbnail.webp")
         return Response(data, media_type="image/webp", headers=headers)
+
+    @app.get("/api/images/{image_id}/tiff")
+    async def get_image_tiff(image_id: str, request: Request, download: bool = False) -> Any:
+        """A picture's TIFF master, exactly as it is on the disk (DESIGN.md §49.4): the file you uploaded, or the file a local edit made from it. A FileResponse, so that hundreds of megabytes
+        are sent from the disk and not through memory, and a download can be resumed. 404 for a picture that has none (its PNG is all there is)."""
+        db: Database = request.app.state.db
+        storage: Storage = request.app.state.storage
+        try:
+            image = db.get_image(check_id(image_id))
+        except StorageError:
+            image = None
+        path = None if image is None else storage.master_path(image["path"])
+        if path is None or not path.is_file():
+            return _error(404, "That picture has no TIFF master.", "not_found")
+        headers = {"Cache-Control": IMMUTABLE}
+        if download:
+            name = f"picture-{image['width']}x{image['height']}.tif"
+            run = db.get_run(image["run_id"]) if image["run_id"] and image["kind"] == "output" else None
+            if run is not None:  # a result is named like its PNG, with .tif
+                name = download_filename(mode=run["mode"], prompt=run["prompt"], width=image["width"], height=image["height"], seed=image["seed"],
+                                         created_at=parse_ts(run["created_at"]), transparent=bool(run["transparent"]))[:-4] + ".tif"
+            headers["Content-Disposition"] = content_disposition(name, default="picture.tif")
+        return FileResponse(path, media_type="image/tiff", headers=headers)
 
     @app.post("/api/images/{image_id}/4k")
     async def make_image_4k(image_id: str, request: Request) -> Any:

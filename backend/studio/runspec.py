@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import presets as P
 from . import vector as V
 from .config import Settings
-from .localedit import FEATHER_DEFAULT, FEATHER_MAX, GROW_DEFAULT, GROW_MAX, words_with_hint
+from .localedit import EDGE_CAP, FEATHER_DEFAULT, GROW_DEFAULT, words_with_hint
 from .video import registry as video_registry
 from .video.options import ONLY_FOR_VIDEO, VideoSpec, check_video
 
@@ -42,8 +42,8 @@ class LocalEditOptions(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     base: int = Field(ge=1)
-    grow: int = Field(default=GROW_DEFAULT, ge=0, le=GROW_MAX)
-    feather: int = Field(default=FEATHER_DEFAULT, ge=0, le=FEATHER_MAX)
+    grow: int = Field(default=GROW_DEFAULT, ge=0, le=EDGE_CAP)  # the most a request may say; a picture's own limit (`localedit.edge_limit`: 64, or more on a big TIFF) is checked when the run is queued
+    feather: int = Field(default=FEATHER_DEFAULT, ge=0, le=EDGE_CAP)
 
 
 class RunOptions(BaseModel):

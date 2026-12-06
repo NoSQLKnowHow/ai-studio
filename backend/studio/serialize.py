@@ -63,7 +63,15 @@ def four_k_fields(row: sqlite3.Row, base: str, copy: Optional[dict[str, Any]]) -
     }
 
 
-def image_payload(row: sqlite3.Row, four_k: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+def master_fields(base: str, master: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """What a picture says about its TIFF master (DESIGN.md §49.4): `master` is there ONLY for a picture that has one (so every other picture's payload is what it always was), with the file's
+    size in bytes and where to fetch it. The picture's own `url` is then the preview PNG (at most 2048 pixels on its long side, the profile as a tag)."""
+    if not master:
+        return {}
+    return {"master": {"bytes": master["bytes"], "url": f"{base}/tiff", "download_url": f"{base}/tiff?download=1"}}
+
+
+def image_payload(row: sqlite3.Row, four_k: Optional[dict[str, Any]] = None, master: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     base = f"/api/images/{row['id']}"
     return {
         "id": row["id"],
@@ -76,6 +84,7 @@ def image_payload(row: sqlite3.Row, four_k: Optional[dict[str, Any]] = None) -> 
         "thumb_url": f"{base}/thumb" if row["thumb_path"] else None,
         "download_url": f"{base}?download=1",
         **four_k_fields(row, base, four_k),
+        **master_fields(base, master),
     }
 
 
@@ -180,9 +189,9 @@ def binned_vector_payload(row: sqlite3.Row, bin_days: int) -> dict[str, Any]:
     return {**vector_payload(row), "deleted_at": row["deleted_at"], "purge_at": purge_time(row["deleted_at"], bin_days)}
 
 
-def binned_image_payload(row: sqlite3.Row, four_k: Optional[dict[str, Any]], bin_days: int) -> dict[str, Any]:
+def binned_image_payload(row: sqlite3.Row, four_k: Optional[dict[str, Any]], bin_days: int, master: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """A result picture that is in the bin (DESIGN.md §33.3): as any picture, with when it went and when it will be deleted for good."""
-    return {**image_payload(row, four_k), "deleted_at": row["deleted_at"], "purge_at": purge_time(row["deleted_at"], bin_days)}
+    return {**image_payload(row, four_k, master), "deleted_at": row["deleted_at"], "purge_at": purge_time(row["deleted_at"], bin_days)}
 
 
 def binned_track_payload(row: sqlite3.Row, bin_days: int) -> dict[str, Any]:
@@ -190,7 +199,7 @@ def binned_track_payload(row: sqlite3.Row, bin_days: int) -> dict[str, Any]:
     return {**track_payload(row), "deleted_at": row["deleted_at"], "purge_at": purge_time(row["deleted_at"], bin_days)}
 
 
-def input_payload(row: sqlite3.Row, four_k: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+def input_payload(row: sqlite3.Row, four_k: Optional[dict[str, Any]] = None, master: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """An image an edit was given: its place in the order the model sees them (1 = "image 1") and its role."""
     base = f"/api/images/{row['id']}"
     return {
@@ -203,6 +212,7 @@ def input_payload(row: sqlite3.Row, four_k: Optional[dict[str, Any]] = None) -> 
         "url": base,
         "thumb_url": f"{base}/thumb" if row["thumb_path"] else None,
         **four_k_fields(row, base, four_k),
+        **master_fields(base, master),
     }
 
 
@@ -230,6 +240,7 @@ def run_payload(
     notes: str = "",
     video: Optional[sqlite3.Row] = None,
     segments: Optional[list[sqlite3.Row]] = None,
+    masters: Optional[dict[str, dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     error = None
     if row["error_message"]:
@@ -260,12 +271,12 @@ def run_payload(
         "progress": progress if row["status"] == "running" else None,
         "canceling": canceling and row["status"] == "running",
         "lyrics": row["lyrics"],
-        "inputs": [input_payload(item, (four_k or {}).get(item["id"])) for item in inputs or []],
+        "inputs": [input_payload(item, (four_k or {}).get(item["id"]), (masters or {}).get(item["id"])) for item in inputs or []],
         # `images` and `tracks` are what is NOT in the bin, so the card, the viewer and the numbering need no change (DESIGN.md §33.3); what is in
         # it is listed beside them, and is empty for a run that is itself in the bin (its card shows the pictures it has, §33.2 item 5)
-        "images": [image_payload(img, (four_k or {}).get(img["id"])) for img in images],
+        "images": [image_payload(img, (four_k or {}).get(img["id"]), (masters or {}).get(img["id"])) for img in images],
         "tracks": [track_payload(track) for track in tracks or []],
-        "binned_images": [] if row["deleted_at"] else [binned_image_payload(img, (four_k or {}).get(img["id"]), bin_days) for img in binned_images or []],
+        "binned_images": [] if row["deleted_at"] else [binned_image_payload(img, (four_k or {}).get(img["id"]), bin_days, (masters or {}).get(img["id"])) for img in binned_images or []],
         "binned_tracks": [] if row["deleted_at"] else [binned_track_payload(track, bin_days) for track in binned_tracks or []],
         # the versions of a vector run (DESIGN.md §31.12.7); always there, an empty list for a picture or a music run, as `tracks` is. Like `images` and
         # `tracks` it is what is NOT in the bin (1.18, §35.4); the versions in the bin are beside it, and none for a run that is itself in the bin

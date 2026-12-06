@@ -43,6 +43,19 @@ def test_config_parses_every_variable():
     assert s.min_free_gb == 40.5 and s.cpu_offload and s.hub_mode == "offline" and s.queue_cap == 3
 
 
+def test_the_big_tiff_settings():
+    """STUDIO_MAX_MASTER_MB and STUDIO_MAX_MASTER_MP (DESIGN.md §49.4): how big a TIFF master may be, in megabytes and in megapixels. The defaults hold a 100 megapixel, 16 bit file (about
+    600 MB) with room to spare; a nonsense value is refused in words, by its name, at start-up and not when the first big file arrives."""
+    s = Settings.from_env({})
+    assert (s.max_master_mb, s.max_master_mp) == (1500, 250)
+    s = Settings.from_env({"STUDIO_MAX_MASTER_MB": "4000", "STUDIO_MAX_MASTER_MP": "400"})
+    assert (s.max_master_mb, s.max_master_mp) == (4000, 400)
+    for name, bad in (("STUDIO_MAX_MASTER_MB", "0"), ("STUDIO_MAX_MASTER_MB", "20001"), ("STUDIO_MAX_MASTER_MB", "lots"),
+                      ("STUDIO_MAX_MASTER_MP", "0"), ("STUDIO_MAX_MASTER_MP", "2001"), ("STUDIO_MAX_MASTER_MP", "-5")):
+        with pytest.raises(ConfigError, match=name):
+            Settings.from_env({name: bad})
+
+
 def test_the_bin_setting():
     """STUDIO_BIN_DAYS: how long a deleted run stays in the bin (DESIGN.md §30); 30 unless set, 0 = no bin."""
     assert Settings.from_env({}).bin_days == 30

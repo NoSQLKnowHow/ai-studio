@@ -28,6 +28,8 @@ from PIL.PngImagePlugin import PngInfo
 
 GROW_MAX = 64  # the most `grow` and `feather` may be, in pixels of the picture being edited
 FEATHER_MAX = 64
+BIG_EDGE_DIVISOR = 16  # on a big TIFF master (DESIGN.md §49.5) the edge may be up to this fraction of the picture's long side: 64 pixels are a hair on a picture a hundred megapixels big
+EDGE_CAP = 1024  # and never more than this, whatever the picture's size (it is also the most the request is allowed to say, before the picture it is for is known)
 GROW_DEFAULT = 8  # a seam between the model's drawing and the original is the commonest flaw of an edit through a mask: this much of the model's work is kept beyond the marked line
 FEATHER_DEFAULT = 12
 SHAPE_TOLERANCE = 0.01  # the mask must have the picture's shape (width divided by height) to within this much, or it was made for another picture
@@ -93,6 +95,14 @@ def alpha_of(region: Image.Image, grow: int, feather: int) -> Image.Image:
     if feather <= 0:
         return grown(region, grow)
     return _blur(grown(region, round(grow + feather / 2) + 1), feather / 6)
+
+
+def edge_limit(size: tuple[int, int], master: bool = False) -> int:
+    """The most `grow` and `feather` may each be for a picture of this size: `GROW_MAX` for an ordinary picture; for a big TIFF master a `BIG_EDGE_DIVISOR`th of its long side, never less
+    than `GROW_MAX` and never more than `EDGE_CAP`."""
+    if not master:
+        return GROW_MAX
+    return max(GROW_MAX, min(EDGE_CAP, max(size) // BIG_EDGE_DIVISOR))
 
 
 def reach_of(grow: int, feather: int) -> int:

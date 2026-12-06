@@ -33,7 +33,7 @@ from .projects import normalize_name
 from .runspec import ResolvedRun, RunRequestError
 from .speech import registry as speech_registry
 from .speech.service import ReadingRefused, ReadingSpec, SpeechService
-from . import localedit
+from . import bigedit, localedit, tiffmaster
 from .queueplan import Finished, Slot, Waiting, count_model_changes, estimate_run, group_by_model, schedule
 from .video import VIDEO, registry as video_registry, video_limits
 from .video.estimate import estimate_clip
@@ -546,7 +546,9 @@ class JobManager:
         binned_images, binned_tracks = self.db.binned_images_for_runs(ids), self.db.binned_tracks_for_runs(ids)  # the pictures in the bin (§33.3)
         binned_vectors = self.db.binned_vectors_for_runs(ids)  # and the versions (§35.4)
         positions = self.queue_positions() if any(r["status"] == "queued" for r in rows) else {}
-        four_k = self._four_k_files([row for run_id in ids for row in (*images[run_id], *binned_images[run_id], *inputs[run_id])])
+        every_picture = [row for run_id in ids for row in (*images[run_id], *binned_images[run_id], *inputs[run_id])]
+        four_k = self._four_k_files(every_picture)
+        masters = self._master_files(every_picture)  # the pictures that have a TIFF master beside their preview (DESIGN.md §49.4)
         prompt_refs = self.db.prompt_refs_for_runs(rows)  # the saved prompt each run was made from, if any (§37.3 rule 3)
         variation_refs = self.db.variation_refs_for_runs(rows)  # the run each was made More like this of, if any (§43.4)
         variation_counts = self.db.variation_counts_for_runs(ids)  # and how many variations each has
@@ -559,9 +561,22 @@ class JobManager:
                         r["id"] in self._cancel_requested, self.expires_at(r), inputs[r["id"]], tracks[r["id"]], four_k, self.purge_at(r),
                         binned_images[r["id"]], binned_tracks[r["id"]], self.settings.bin_days, vectors[r["id"]], binned_vectors[r["id"]], prompt_refs.get(r["id"]),
                         readings.get(r["id"]), variation_refs.get(r["id"]), variation_counts.get(r["id"], 0), tags[r["id"]], notes.get(r["id"], ""),
-                        clips.get(r["id"]), segments.get(r["id"]))
+                        clips.get(r["id"]), segments.get(r["id"]), masters)
             for r in rows
         ]
+
+    def _master_files(self, rows: list[sqlite3.Row]) -> dict[str, dict[str, Any]]:
+        """The TIFF master of each picture that has one: its size in bytes (the file's existence is the whole record, as for a 4K copy). A file stat for each picture of a page of history is
+        cheap; the TIFF itself is never opened here."""
+        found: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            try:
+                path = self.storage.master_path(row["path"])
+                if path.is_file():
+                    found[row["id"]] = {"bytes": path.stat().st_size}
+            except (OSError, StorageError):
+                pass
+        return found
 
     def _four_k_files(self, rows: list[sqlite3.Row]) -> dict[str, dict[str, Any]]:
         """The 4K copy of each picture that has one (DESIGN.md §27.3, §28.2): its file's size in bytes, its width and height read
@@ -611,12 +626,14 @@ class JobManager:
             sources, problems = inputs_mod.resolve_refs(self.db, self.storage, list(run.inputs))
             if problems:
                 raise RunRequestError(problems)
+            window_size = None
             if run.local_edit is not None:  # the mask is read now: a mask of another shape or with nothing marked is told at once, not after a wait in the queue (DESIGN.md §48.4)
                 problems = await asyncio.to_thread(self._check_local_edit, run, sources)
                 if problems:
                     raise RunRequestError(problems)
+                window_size = await asyncio.to_thread(self._window_size, run, sources)  # a big TIFF is edited through a window of it, and the model's size follows the window (§49.3)
             if run.mode == "edit":
-                width, height = self._shape_for(run, sources)
+                width, height = self._shape_for(run, sources, window_size)
             try:
                 owned = await asyncio.to_thread(inputs_mod.copy_inputs, self.storage, run_id, sources)
             except inputs_mod.InputFileMissing as gone:
@@ -758,18 +775,56 @@ class JobManager:
         return family_id, json.dumps({"run_id": link.run_id, "image_id": link.image_id, "how": link.how})
 
     def _check_local_edit(self, run: ResolvedRun, sources: list[inputs_mod.SourceImage]) -> list[tuple[tuple[Any, ...], str]]:
-        """What is wrong with the mask of a local edit, in words for the field (DESIGN.md §48.4): not the shape of the picture it is for, nothing marked, or not a picture."""
+        """What is wrong with a local edit, in words for the field (DESIGN.md §48.4): the edge is wider than this picture allows, the mask is not the shape of the picture it is for, nothing is
+        marked, or it is not a picture. For a big TIFF master (§49) also: the file is one the studio can edit in place (`tiffmaster.inspect_master`), it is what the page says it is, and the
+        disk has room for the result, which is a whole copy of it (`InputStorageError`, 507)."""
         assert run.local_edit is not None  # (`runspec` has checked that there is exactly one mask and that the picture to edit is not it)
         base = sources[run.local_edit.base - 1]
         mask = next(src for src in sources if src.role == "mask")
         where = ("input_images", mask.position - 1)
+        size = (int(base.row["width"]), int(base.row["height"]))
+        master = self._master_of(base.row["path"])
+        problems: list[tuple[tuple[Any, ...], str]] = []
+        limit = localedit.edge_limit(size, master is not None)
+        for name in ("grow", "feather"):  # (a picture's own limit: the request itself may say up to `localedit.EDGE_CAP`)
+            if getattr(run.local_edit, name) > limit:
+                problems.append((("options", "local_edit", name), f"Must be at most {limit} pixels for this picture."))
+        if master is not None:
+            try:
+                info = tiffmaster.inspect_master(master)
+            except tiffmaster.MasterRefused as exc:
+                return problems + [(("input_images", base.position - 1), f"Image {base.position}: {exc}")]
+            except OSError:
+                return problems + [(("input_images", base.position - 1), f"Image {base.position}: the TIFF file could not be read.")]
+            if (info.width, info.height) != size:
+                return problems + [(("input_images", base.position - 1), f"Image {base.position}: the TIFF file is not the picture it was added as. Add it again.")]
+            free = shutil.disk_usage(self.storage.root).free
+            need = info.file_bytes * 2 + 256 * 1024 * 1024  # the result is a whole copy of the master; the rest is for the window, the preview and the database
+            if free < need:
+                raise InputStorageError(f"The disk has {free / 1e9:.1f} GB free; a local edit of this {info.file_bytes / 1e9:.1f} GB TIFF needs about {need / 1e9:.1f} GB (the result is a copy of it).")
         try:
-            localedit.check_mask_file(self.storage.abs(mask.row["path"]), (int(base.row["width"]), int(base.row["height"])))
+            localedit.check_mask_file(self.storage.abs(mask.row["path"]), size)
         except localedit.MaskError as exc:
-            return [(where, f"Image {mask.position} is the mask. {exc}")]
+            problems.append((where, f"Image {mask.position} is the mask. {exc}"))
         except OSError:
-            return [(where, f"Image {mask.position} is the mask, and it could not be read as a picture.")]
-        return []
+            problems.append((where, f"Image {mask.position} is the mask, and it could not be read as a picture."))
+        return problems
+
+    def _master_of(self, image_rel: str) -> Optional[Path]:
+        """The TIFF master of a picture (its `.tif` beside its PNG), or None for a picture that has none: existence is the state (DESIGN.md §49.4)."""
+        path = self.storage.master_path(image_rel)
+        return path if path.is_file() else None
+
+    def _window_size(self, run: ResolvedRun, sources: list[inputs_mod.SourceImage]) -> Optional[tuple[int, int]]:
+        """The size of the window the model works on, for a local edit of a big TIFF master (`bigedit.window_of`); None for an ordinary picture. Only called once `_check_local_edit` has passed."""
+        assert run.local_edit is not None
+        base = sources[run.local_edit.base - 1]
+        master = self._master_of(base.row["path"])
+        if master is None:
+            return None
+        mask = next(src for src in sources if src.role == "mask")
+        window, _ = bigedit.window_of(master, tiffmaster.inspect_master(master), self.storage.abs(mask.row["path"]), run.local_edit.grow, run.local_edit.feather)
+        return window.width, window.height
 
     @staticmethod
     def _local_edit_of(row: sqlite3.Row) -> Optional[dict[str, Any]]:
@@ -790,24 +845,39 @@ class JobManager:
         if base is None or mask is None:
             raise ValueError("The picture or the mask of this local edit is missing.")
         try:
-            localedit.prepare_marked_file(self.storage.abs(base["path"]), self.storage.abs(mask["path"]), self._marked_path(row["id"]))
-        except (OSError, localedit.MaskError) as exc:
+            master = self._master_of(base["path"])
+            if master is not None:  # a big TIFF: the model is sent the window of it, not the whole (§49.3)
+                bigedit.prepare_window(master, tiffmaster.inspect_master(master), self.storage.abs(mask["path"]), int(local["grow"]), int(local["feather"]), self._marked_path(row["id"]))
+            else:
+                localedit.prepare_marked_file(self.storage.abs(base["path"]), self.storage.abs(mask["path"]), self._marked_path(row["id"]))
+        except (OSError, localedit.MaskError, tiffmaster.MasterRefused) as exc:
             raise ValueError(f"The picture to edit could not be prepared: {exc}") from exc
 
-    def _compose_local(self, row: sqlite3.Row, local: dict[str, Any], answer: Path) -> None:
-        """Put the model's answer back over the original through the mask (`localedit.compose_file`), so that only the marked region is the model's (DESIGN.md §48.3)."""
+    def _compose_local(self, row: sqlite3.Row, local: dict[str, Any], answer: Path) -> Optional[tiffmaster.MasterInfo]:
+        """Put the model's answer back over the original through the mask (`localedit.compose_file`), so that only the marked region is the model's (DESIGN.md §48.3). For a big TIFF the answer
+        goes into a copy of the master (`bigedit.compose_master`, §49.3) beside the answer file, which is replaced by the preview; returns the master's facts then, else None."""
         inputs = self.db.inputs_for_runs([row["id"]])[row["id"]]
         base = next((item for item in inputs if item["position"] == local["base"]), None)
         mask = next((item for item in inputs if item["role"] == "mask"), None)
         if base is None or mask is None:
             raise ValueError("The picture or the mask of this local edit is missing.")  # (a StopIteration raised in a thread would be a worse message)
+        master = self._master_of(base["path"])
+        if master is not None:
+            info = tiffmaster.inspect_master(master)
+            try:
+                bigedit.compose_master(master, info, self.storage.abs(mask["path"]), answer, int(local["grow"]), int(local["feather"]), answer.with_suffix(".tif"), answer)
+            except tiffmaster.MasterRefused as exc:
+                raise ValueError(f"The TIFF could not be edited: {exc}") from exc
+            return info
         localedit.compose_file(self.storage.abs(base["path"]), self.storage.abs(mask["path"]), answer, int(local["grow"]), int(local["feather"]))
+        return None
 
     @staticmethod
-    def _shape_for(run: ResolvedRun, sources: list[inputs_mod.SourceImage]) -> tuple[Optional[int], Optional[int]]:
+    def _shape_for(run: ResolvedRun, sources: list[inputs_mod.SourceImage], window: Optional[tuple[int, int]] = None) -> tuple[Optional[int], Optional[int]]:
         """The explicit size for an edit whose Size is Auto but whose result should follow a particular image:
         the one chosen, or, when the last image is a mask (which must never set the shape), the last picture.
-        Otherwise None: the pipeline sizes the result from the last image by itself."""
+        Otherwise None: the pipeline sizes the result from the last image by itself. `window`, for a local edit of a big TIFF, is the shape of the part the model is sent (§49.3): the
+        model's size follows it, not the whole picture's."""
         if run.width is not None:
             return run.width, run.height
         follow = run.shape_from
@@ -819,6 +889,8 @@ class JobManager:
             return None, None
         chosen = sources[follow - 1].row
         assert run.resolution is not None
+        if window is not None and run.local_edit is not None and follow == run.local_edit.base:
+            return inputs_mod.shape_dimensions(run.resolution, window[0], window[1])
         return inputs_mod.shape_dimensions(run.resolution, chosen["width"], chosen["height"])
 
     async def cancel(self, run_id: str) -> str:
@@ -2036,8 +2108,9 @@ class JobManager:
         idx = int(event["idx"])
         path = self.storage.accept_worker_image(str(event["path"]), run_id)
         local = self._local_edit_of(row)
+        master = None
         if local is not None:  # what the model drew outside the marked region is thrown away: the picture kept is the original with the model's work put in through the mask (§48.3)
-            await asyncio.to_thread(self._compose_local, row, local, path)
+            master = await asyncio.to_thread(self._compose_local, row, local, path)
         info = await asyncio.to_thread(self.storage.image_info, path)
         thumb = await asyncio.to_thread(self.storage.make_thumbnail, path, run_id, idx)
         self.db.add_image({
@@ -2046,8 +2119,8 @@ class JobManager:
             "kind": "output",
             "idx": idx,
             "seed": int(event["seed"]),
-            "width": info.width,
-            "height": info.height,
+            "width": master.width if master is not None else info.width,  # a result that has a TIFF master is the master's size (the PNG is its preview, §49.4)
+            "height": master.height if master is not None else info.height,
             "has_alpha": int(info.has_alpha),
             "bytes": info.bytes,
             "path": self.storage.rel(path),

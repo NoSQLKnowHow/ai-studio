@@ -257,7 +257,8 @@ def test_an_ordinary_run_has_no_local_edit_in_its_record(client):
 def test_the_capabilities_tell_the_page_the_edges_limits_and_defaults(client):
     assert client.get("/api/capabilities").json()["limits"]["local_edit"] == {
         "grow": {"min": 0, "max": localedit.GROW_MAX, "default": localedit.GROW_DEFAULT},
-        "feather": {"min": 0, "max": localedit.FEATHER_MAX, "default": localedit.FEATHER_DEFAULT}}
+        "feather": {"min": 0, "max": localedit.FEATHER_MAX, "default": localedit.FEATHER_DEFAULT},
+        "big_edge_divisor": localedit.BIG_EDGE_DIVISOR}  # (1.30: a big TIFF's edge may be up to this fraction of its long side, DESIGN.md §49.5)
 
 
 def test_the_hint_setting_is_the_default_when_empty_none_when_off_and_what_was_written_otherwise():
