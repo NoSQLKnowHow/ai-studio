@@ -65,7 +65,8 @@ def test_the_registry_says_what_each_model_can_do():
 def test_the_settings_name_each_models_repository_and_the_default():
     s = Settings.from_env({})
     assert (s.music_default, s.music_repo_for(""), s.music_repo_for(STABLE), s.music_repo_for(ACE)) == (
-        MINIMAX, "MiniMaxAI/MiniMax-Music3", "stabilityai/stable-audio-3-medium", "ACE-Step/acestep-v15-xl-turbo-diffusers")
+        MINIMAX, "MiniMaxAI/MiniMax-Music3", "/models/stable-audio-3-diffusers", "ACE-Step/acestep-v15-xl-turbo-diffusers")  # (Stable Audio: the folder the converter writes; Stability's own repo has no model_index.json and cannot be loaded by name)
+    assert s.music_repo_for(STABLE) == M.CONVERTED_STABLE_AUDIO == M.info(STABLE).default_repo
     s = Settings.from_env({"STUDIO_MUSIC_DEFAULT": "Stable-Audio-3", "STUDIO_MUSIC_MODEL_STABLE_AUDIO": "/models/sa3", "STUDIO_MUSIC_MODEL_ACE_STEP": "ACE-Step/acestep-v15-xl-sft-diffusers",
                            "STUDIO_MUSIC_MODEL": "/models/minimax", "STUDIO_MUSIC_ACE_INSTRUMENTAL": "empty"})
     assert (s.music_default, s.music_repo_for(""), s.music_repo_for(MINIMAX), s.music_repo_for(ACE), s.music_ace_instrumental) == (
@@ -406,6 +407,126 @@ def test_a_gated_models_refusal_says_what_to_do(text):
     error = pipeline.translate_load(OSError(text), FakeTorch)
     assert isinstance(error, PipelineLoadError) and "gated" in error.message
     assert "stabilityai/stable-audio-3-medium" in error.hint and "HF_TOKEN" in error.hint and "accept its terms" in error.hint
+
+
+# ------------------------------------------------------------------ a model whose files are not in diffusers' format (Stable Audio 3.0: found by the first real try)
+# `stabilityai/stable-audio-3-medium` holds Stability's own files (`model.safetensors`, `model_config.json`) and no `model_index.json`, so diffusers' `from_pretrained` on it answers
+# "404 Entry Not Found". The studio loads a converted copy from a folder instead, and says in words when that copy is not there. These tests hold the words and the rule, not the conversion.
+def test_a_folder_that_is_not_ready_is_told_in_words_without_the_network(tmp_path):
+    reason, hint = M.layout_problem(M.info(STABLE), str(tmp_path / "nowhere"))
+    assert "converted" in reason and "Stability AI" in reason and "convert_stable_audio_3.py" in hint and "docker compose exec studio" in hint
+    (tmp_path / "half").mkdir()  # a folder that is there but has no model_index.json is the same story (an interrupted conversion, or a wrong folder)
+    assert M.layout_problem(M.info(STABLE), str(tmp_path / "half")) == (reason, hint)
+    (tmp_path / "half" / "model_index.json").write_text("{}")
+    assert M.layout_problem(M.info(STABLE), str(tmp_path / "half")) is None, "model_index.json is what diffusers reads first: with it the folder is ready"
+
+
+def test_a_hub_id_a_folder_of_another_model_and_minimax_are_not_judged_here(tmp_path):
+    assert M.layout_problem(M.info(STABLE), "stabilityai/stable-audio-3-medium") is None, "a Hub id is judged when it loads (it takes a question to the Hub)"
+    assert M.layout_problem(M.info(ACE), "ACE-Step/acestep-v15-xl-turbo-diffusers") is None
+    assert M.layout_problem(M.info(MINIMAX), str(tmp_path / "nowhere")) is None, "MiniMax-Music3 does not load through diffusers' from_pretrained"
+    (tmp_path / "ace").mkdir()
+    reason, hint = M.layout_problem(M.info(ACE), str(tmp_path / "ace"))
+    assert "not a diffusers model" in reason and "model_index.json" in reason and "convert" not in reason, "only the model that has a converter is told to convert"
+    assert "does not exist" in M.layout_problem(M.info(ACE), str(tmp_path / "gone"))[0]
+    assert M.is_folder("/models/x") and M.is_folder("./x") and M.is_folder("~/x") and not M.is_folder("org/name") and M.is_folder(str(tmp_path))
+
+
+def test_the_chooser_and_the_queue_hold_back_a_model_whose_folder_is_not_ready_and_let_it_in_when_it_is(client, tmp_path):
+    import dataclasses
+
+    settled(client)  # (the start-up checks run in the background after the server starts: a model is not "available" until its own has passed)
+    jobs = client.app.state.jobs
+    folder = tmp_path / "sa3"
+    # the server's tests run the fake pipeline, which has no folders and so is never judged; judge as the real one is
+    jobs.settings = dataclasses.replace(jobs.settings, pipeline="real", music_model_stable_audio=str(folder))
+    by_id = {item["id"]: item for item in jobs.music_models_status()}
+    assert by_id[STABLE]["available"] is False and "converted" in by_id[STABLE]["reason"] and "convert_stable_audio_3.py" in by_id[STABLE]["hint"]
+    assert by_id[MINIMAX]["available"] and by_id[ACE]["available"], "the others are not held back"
+    reason, hint = jobs.music_model_check(STABLE)
+    assert reason.startswith("Stable Audio 3.0 can't run here: ") and "convert_stable_audio_3.py" in hint
+    assert jobs.music_model_check(MINIMAX) is None
+    folder.mkdir()
+    (folder / "model_index.json").write_text("{}")  # the conversion finished: no restart, the next look finds it
+    assert {item["id"]: item for item in jobs.music_models_status()}[STABLE]["available"] is True and jobs.music_model_check(STABLE) is None
+
+
+def test_the_fake_pipeline_has_no_folders_so_nothing_is_held_back_by_them(client):
+    # Stable Audio's setting is the converted folder, which does not exist where the tests run; the fake pipeline must not be judged by it, or every other test would see the model off.
+    assert client.app.state.jobs.settings.pipeline == "fake" and client.app.state.jobs.settings.music_repo_for(STABLE) == M.CONVERTED_STABLE_AUDIO
+    assert all(item["available"] for item in settled(client).values())
+
+
+class HubStandIn:
+    """Stands in for `huggingface_hub` (not installed where the tests run): `file_exists` answers as told, and records what it was asked."""
+
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def file_exists(self, repo, filename, **kwargs):
+        self.asked.append((repo, filename))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def _loaded_from(pipeline) -> str:
+    return FakeDiffusersPipeline.instances[-1].loaded[0]
+
+
+def test_loading_a_folder_that_is_not_ready_says_what_to_do_and_loads_nothing(stand_in, tmp_path):
+    pipeline = RD.RealStableAudioMusic(str(tmp_path / "sa3"), hub_mode="auto", device="cpu", dtype="float32")
+    with pytest.raises(PipelineLoadError) as info:
+        pipeline.load()
+    assert "converted" in info.value.message and "convert_stable_audio_3.py" in info.value.hint and not FakeDiffusersPipeline.instances, "nothing was loaded"
+    (tmp_path / "sa3").mkdir()
+    (tmp_path / "sa3" / "model_index.json").write_text("{}")
+    pipeline.load()
+    assert _loaded_from(pipeline) == str(tmp_path / "sa3")
+
+
+def test_loading_a_hub_repository_without_a_model_index_names_the_repository_and_the_setting_to_change(stand_in, monkeypatch):
+    # what the first real try ran into: the repository answered, but has no model_index.json
+    hub = HubStandIn(False)
+    monkeypatch.setitem(__import__("sys").modules, "huggingface_hub", hub)
+    pipeline = RD.RealStableAudioMusic("stabilityai/stable-audio-3-medium", hub_mode="auto", device="cpu", dtype="float32")
+    with pytest.raises(PipelineLoadError) as info:
+        pipeline.load()
+    assert hub.asked == [("stabilityai/stable-audio-3-medium", "model_index.json")] and not FakeDiffusersPipeline.instances
+    assert "stabilityai/stable-audio-3-medium" in info.value.message and "not in diffusers' format" in info.value.message and "converted" in info.value.message
+    assert "STUDIO_MUSIC_MODEL_STABLE_AUDIO=/models/stable-audio-3-diffusers" in info.value.hint and "convert_stable_audio_3.py" in info.value.hint
+
+
+@pytest.mark.parametrize("answer, expected", [(True, "loads"), (OSError("the Hub is unreachable"), "loads"), (False, "refuses")])
+def test_the_hub_check_only_stops_a_repository_that_is_known_to_have_no_model_index(stand_in, monkeypatch, answer, expected):
+    # a repository that has one loads; a check that cannot be made (no network, a gated repository this token cannot open) is not this check's to report: the load says what went wrong
+    monkeypatch.setitem(__import__("sys").modules, "huggingface_hub", HubStandIn(answer))
+    pipeline = RD.RealAceStepMusic("ACE-Step/acestep-v15-xl-turbo-diffusers", hub_mode="auto", device="cpu", dtype="float32")
+    if expected == "refuses":
+        with pytest.raises(PipelineLoadError, match="no model_index.json"):
+            pipeline.load()
+    else:
+        pipeline.load()
+        assert _loaded_from(pipeline) == "ACE-Step/acestep-v15-xl-turbo-diffusers"
+
+
+def test_offline_mode_does_not_ask_the_hub(stand_in, monkeypatch):
+    hub = HubStandIn(False)
+    monkeypatch.setitem(__import__("sys").modules, "huggingface_hub", hub)
+    RD.RealStableAudioMusic("stabilityai/stable-audio-3-medium", hub_mode="offline", device="cpu", dtype="float32").load()
+    assert hub.asked == [], "offline mode never touches the network, and so never asks"
+
+
+def test_the_exact_error_of_the_first_real_try_is_told_in_words():
+    # the text a person saw, from diffusers through huggingface_hub: it must come out as the conversion words and not as a bare 404
+    entry_not_found = type("RemoteEntryNotFoundError", (Exception,), {})
+    exc = entry_not_found("404 Client Error. (Request ID: Root=1-6b15763e-64c951ce08e749775eec827c;3a38c399) Entry Not Found for url: "
+                          "https://huggingface.co/stabilityai/stable-audio-3-medium/resolve/main/model_index.json.")
+    error = RD.RealStableAudioMusic("stabilityai/stable-audio-3-medium").translate_load(exc, FakeTorch)
+    assert isinstance(error, PipelineLoadError) and "converted" in error.message and "convert_stable_audio_3.py" in error.hint
+    other = RD.RealAceStepMusic("ACE-Step/acestep-v15-xl-turbo-diffusers").translate_load(exc, FakeTorch)
+    assert "not a diffusers model" in other.message and "convert" not in other.message, "a model that has no converter gets the plain words"
+    assert "model_index" not in RD.RealStableAudioMusic("x").translate_load(OSError("some other trouble"), FakeTorch).message, "any other failure is not mistaken for this one"
 
 
 def test_the_factory_gives_each_model_its_own_pipeline_class_and_the_probe_says_what_is_missing(monkeypatch):

@@ -326,15 +326,24 @@ class JobManager:
         for model in music_models.MODELS:
             probe = self._music_probes.get(model.id) or {"state": "pending"}
             error = probe.get("error") or {}
+            problem = self._music_layout_problem(model)  # (a model whose folder is not ready: its own words, and the model is not offered until it is)
             longest = music_models.max_seconds_for(model, self.settings.music_max_seconds)
             out.append({
                 "id": model.id, "name": model.name, "url": model.url, "licence": model.licence, "gated": model.gated, "lyrics": model.lyrics, "exact_length": model.exact_length, "compose": model.compose,
                 "description": model.description, "model": self.model_id_for(self._music_key(model.id)),
                 "duration": {"min": P.MUSIC_DURATION_MIN, "max": longest, "default": min(P.MUSIC_DEFAULT_SECONDS, longest)},
                 "steps": {"min": model.steps[0], "max": model.steps[1], "default": model.steps[2]},
-                "available": probe.get("state") == "done", "state": probe.get("state"), "reason": error.get("message"), "hint": error.get("hint"),
+                "available": probe.get("state") == "done" and problem is None, "state": probe.get("state"),
+                "reason": problem[0] if problem else error.get("message"), "hint": problem[1] if problem else error.get("hint"),
             })
         return out
+
+    def _music_layout_problem(self, model: Any) -> Optional[tuple[str, str]]:
+        """Why a music model's folder cannot be loaded (`musicmodels.layout_problem`), as (reason, what to do), or None. Looked at each time it is asked, so that a conversion that finishes
+        turns the model on without a restart. The fake pipeline has no folders, so it is never judged."""
+        if self.settings.pipeline == "fake":
+            return None
+        return music_models.layout_problem(model, self.settings.music_repo_for(model.id))
 
     def music_status(self) -> dict[str, Any]:
         """Whether music can be made here (DESIGN.md §26.3, §51.3): **at least one** music model's start-up check passed. `available`, `state`, `reason` and `hint` are the Music tab's as a
@@ -368,6 +377,9 @@ class JobManager:
     def music_model_check(self, model_id: Optional[str]) -> Optional[tuple[str, Optional[str]]]:
         """Why a music model cannot be used right now, as (the reason, a hint), or None when it can. A model whose start-up check has not finished is let through (it is checked again when it loads)."""
         chosen = music_models.info(model_id or self.settings.music_default)
+        problem = self._music_layout_problem(chosen)
+        if problem is not None:
+            return (f"{chosen.name} can't run here: {problem[0]}", problem[1])  # (the same form as a failed start-up check's)
         probe = self._music_probes.get(chosen.id) or {"state": "pending"}
         if probe.get("state") == "failed":
             error = probe.get("error") or {}

@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 from typing import Any
 
+from .. import musicmodels as music_models
 from .base import Canceled, MusicJob, MusicProgress, MusicResult, PipelineError, PipelineLoadError, PipelineUnavailable
 from .hub import load_with_hub_mode
 from .real import describe_error, device_info, require_gpu, translate_load_error
@@ -59,6 +61,7 @@ class DiffusersMusicPipeline:
     label = ""  # the model's name, for messages
     gated = False  # the files need a Hugging Face login and acceptance of the model's terms
     default_dtype = "bfloat16"  # the precision of the example on the model's own card
+    music_id = ""  # the model's id in `musicmodels` (which knows whether it needs converting, and with what)
 
     def __init__(self, model: str, hub_mode: str = "auto", device: str = "cuda", dtype: str = ""):
         self.model = model
@@ -90,10 +93,44 @@ class DiffusersMusicPipeline:
 
         return plan_for(self.model, self.hub_mode)
 
+    def check_layout(self) -> None:
+        """Before anything is loaded: can what is set be loaded by diffusers at all? Its `from_pretrained` reads `model_index.json` first, and where there is none the answer is a bare
+        "404 Entry Not Found" (what a person got from `stabilityai/stable-audio-3-medium`, which Stability publishes in its own format, DESIGN.md §51.12). So ask, and say it in words.
+
+        A local folder is looked at; a Hub id is asked about (one small question) unless the files may not be fetched (offline mode). Anything that stops the question (no network, a gated
+        repository this token cannot open, the Hub down) is not this check's to report: the load itself says what went wrong, as it always did."""
+        if music_models.is_folder(self.model):
+            if not (Path(self.model).expanduser() / "model_index.json").is_file():
+                raise self.not_diffusers()
+            return
+        if self.hub_mode == "offline":
+            return
+        try:
+            from huggingface_hub import file_exists
+
+            present = file_exists(self.model, "model_index.json")
+        except Exception:  # noqa: BLE001 - see above
+            return
+        if not present:
+            raise self.not_diffusers()
+
+    def not_diffusers(self) -> PipelineLoadError:
+        """The words for a model location that has no `model_index.json`: for a model that is converted, what to run; for another, what is wrong with the location."""
+        model = music_models.BY_ID.get(self.music_id)
+        if model is not None and model.converted_by:
+            reason, hint = music_models.convert_words(model)
+            if not music_models.is_folder(self.model):  # a Hub id was set (an old .env line, or a copy of the example): say so, and what to put instead
+                reason = f"{self.label}'s repository ({self.model}) is not in diffusers' format: it has no model_index.json, so it cannot be loaded by name. {reason}"
+                hint += f" Then set STUDIO_MUSIC_MODEL_STABLE_AUDIO={music_models.CONVERTED_STABLE_AUDIO} in .env, or delete that line (it is the default), and run `docker compose up -d`."
+            return PipelineLoadError(reason, hint=hint)
+        return PipelineLoadError(f"{self.label}'s files at {self.model} are not a diffusers model: there is no model_index.json.",
+                                 hint="Point the setting at a Hugging Face id of a diffusers repository, or at a folder that has model_index.json in it.")
+
     def load(self) -> dict[str, Any]:
         torch, pipeline_cls = import_runtime(self.class_name, self.label)
         if self.device == "cuda":
             require_gpu(torch)
+        self.check_layout()
         log.info("loading %s (%s, files: %s)", self.model, self.dtype, self.hub_mode)
 
         def fetch(offline: bool) -> Any:
@@ -114,6 +151,8 @@ class DiffusersMusicPipeline:
     def translate_load(self, exc: Exception, torch: Any) -> PipelineError:
         """A load failure in words. A gated repository (Stable Audio) is told apart, because the fix is the person's: accept the terms and give the studio a token."""
         text = f"{type(exc).__name__} {exc}".lower()
+        if "model_index.json" in text and ("404" in text or "entry not found" in text or "entrynotfound" in text):
+            return self.not_diffusers()
         if "gated" in text or "401" in text or "403" in text or "restricted" in text:
             return PipelineLoadError(f"{self.label}'s files are gated: Hugging Face has not given this server access to them.",
                                      hint=f"Sign in to Hugging Face, open the model's page ({self.model}) and accept its terms, then put your token in .env as HF_TOKEN and run `docker compose up -d`.")
@@ -145,6 +184,7 @@ class RealStableAudioMusic(DiffusersMusicPipeline):
     """Stable Audio 3.0 (Medium): instrumental music and sounds from a plain description, `duration` seconds exactly, 8 distilled steps. No lyrics."""
 
     class_name = "StableAudio3Pipeline"
+    music_id = music_models.STABLE_AUDIO
     label = "Stable Audio 3.0"
     gated = True
     default_dtype = "float16"  # as the example in its diffusers pipeline and on its card: `torch_dtype=torch.float16`
@@ -161,6 +201,7 @@ class RealAceStepMusic(DiffusersMusicPipeline):
     seconds exactly, up to ten minutes, 48 kHz stereo."""
 
     class_name = "AceStepPipeline"
+    music_id = music_models.ACE_STEP
     label = "ACE-Step 1.5"
 
     def call(self, pipe: Any, job: MusicJob, generator: Any, on_step: Any) -> Any:

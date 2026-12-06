@@ -64,7 +64,7 @@ class Settings:
     tag_suggestions: int = 5  # how many tags Suggest asks the Prompt builder's model for; 0 switches Suggest off (DESIGN.md §45.6)
     hub_mode: str = "auto"  # where model files come from (DESIGN.md §26.11): "auto" cache first, "offline" never online, "online" as before
     music_model: str = "MiniMaxAI/MiniMax-Music3"  # MiniMax-Music3's id or folder (kept under this name since 1.8); the other music models have their own settings below
-    music_model_stable_audio: str = "stabilityai/stable-audio-3-medium"  # Stable Audio 3.0 (DESIGN.md §51); gated on Hugging Face: HF_TOKEN
+    music_model_stable_audio: str = music_models.CONVERTED_STABLE_AUDIO  # Stable Audio 3.0 (DESIGN.md §51): the folder `scripts/convert_stable_audio_3.py` makes from Stability's gated files (HF_TOKEN), not a Hub id (§51.12)
     music_model_ace_step: str = "ACE-Step/acestep-v15-xl-turbo-diffusers"  # ACE-Step 1.5, the XL turbo checkpoint (8 steps); another checkpoint may be named here
     music_ace_instrumental: str = "tag"  # how ACE-Step is asked for no singing: "tag" sends the lyrics `[Instrumental]`, "empty" sends none (DESIGN.md §51.4: the Spark will say which it follows)
     music_default: str = "minimax-music3"  # the model the Music tab starts on and a request that names none uses (`musicmodels.ids()`)
