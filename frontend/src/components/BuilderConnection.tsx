@@ -61,6 +61,12 @@ export function TestResult({ test }: { test: BuilderTest }) {
           <dd>{test.model_present ? "is there" : "is not there"}{test.hint && !test.model_present ? ` — ${test.hint}` : ""}</dd>
           <dt>Pictures</dt>
           <dd>{test.vision ? "the model can look at pictures" : "the model can't look at pictures"}{test.context_length ? `; it allows ${test.context_length.toLocaleString()} tokens` : ""}</dd>
+          {test.thinking === false && test.model_present && (
+            <>
+              <dt>Thinking</dt>
+              <dd data-note="no-thinking">this model can't think, so the Think switch has no effect on it and it is not asked to</dd>
+            </>
+          )}
         </>
       )}
     </dl>

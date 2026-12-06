@@ -57,6 +57,20 @@ def model_present(models: list[str], wanted: str) -> bool:
     return bool(wanted) and (wanted in models or (":" not in wanted and f"{wanted}:latest" in models))
 
 
+def missing_model_hint(wanted: str, installed: list[str]) -> str:
+    """What to do about a model Ollama does not have (DESIGN.md §50.2): pull it, and, when Ollama is listing models, which ones it HAS: the commonest slip is a name without the tag it was
+    installed under (`qwen4` for `qwen4:8b`), so a model of the same family is named first as the likeliest. The names come from Ollama and are cleaned; the studio never picks one for the person."""
+    hint = f"Pull it on the Ollama machine: ollama pull {wanted}"
+    if not installed:
+        return hint
+    family = wanted.split(":")[0]
+    close = [name for name in installed if name != wanted and name.split(":")[0] == family][:4]
+    if close:
+        return f"{hint}. Or, if you meant one Ollama already has, set STUDIO_OLLAMA_MODEL to its name exactly as `ollama list` shows it: {', '.join(close)}."
+    shown = installed[:8]
+    return f"{hint}. Ollama has: {', '.join(shown)}{' and more' if len(installed) > len(shown) else ''}. STUDIO_OLLAMA_MODEL must be one of its names, exactly as `ollama list` shows it."
+
+
 def _classify(status: int, text: str, model: str) -> OllamaError:
     """Ollama's own error (an HTTP status and its `error` text) as an OllamaError the page can act on."""
     shown = clean_text(text) or f"Ollama answered with status {status}."

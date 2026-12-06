@@ -57,6 +57,18 @@ describe("the connection", () => {
     expect(within(found).getByText("the model can't look at pictures")).toBeTruthy();
   });
 
+  it("says when the model can't think (so the Think switch will not be sent to it), and says nothing when it can or Ollama did not say", async () => {
+    const base = { reachable: true, version: "0.99.0", models: ["qwen4:8b"], model: "qwen4:8b", model_present: true, vision: false, vision_model: "", vision_model_present: false, context_length: 32768, message: null, hint: null };
+    for (const [thinking, shown] of [[false, true], [true, false], [null, false]] as const) {
+      setup(makeApi({ test: vi.fn(async () => ({ ...base, thinking })) }));
+      fireEvent.click(await screen.findByRole("button", { name: "Test connection" }));
+      const found = await screen.findByLabelText("What Test connection found");
+      expect(!!found.querySelector('[data-note="no-thinking"]')).toBe(shown);
+      if (shown) expect(within(found).getByText(/this model can't think, so the Think switch has no effect on it/)).toBeTruthy();
+      cleanup();
+    }
+  });
+
   it("asks Ollama to unload only when the button is pressed, and says what it asked", async () => {
     const api = makeApi();
     const { push } = setup(api);

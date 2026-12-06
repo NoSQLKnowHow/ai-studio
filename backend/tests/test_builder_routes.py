@@ -89,7 +89,8 @@ def test_a_model_ollama_does_not_have_is_named_with_what_to_do(client_factory):
         client = client_factory(ollama_url=server.url, ollama_model=MODEL)
         body = client.get("/api/builder/status").json()
         test = client.post("/api/builder/test").json()
-    assert body["reachable"] is True and body["message"] == f"Ollama doesn't have the model {MODEL}." and body["hint"] == f"Pull it on the Ollama machine: ollama pull {MODEL}"
+    assert body["reachable"] is True and body["message"] == f"Ollama doesn't have the model {MODEL}."
+    assert body["hint"].startswith(f"Pull it on the Ollama machine: ollama pull {MODEL}.") and "Ollama has: other:7b." in body["hint"]  # and says what it DOES have (DESIGN.md §50.2)
     assert test["model_present"] is False and test["models"] == ["other:7b"]
 
 
@@ -99,7 +100,7 @@ def test_test_connection_shows_the_version_the_models_and_whether_yours_is_there
     body = builder_client.post("/api/builder/test").json()
     assert body == {
         "reachable": True, "version": "0.99.0", "models": [MODEL, "llama3:8b"], "model": MODEL, "model_present": True, "vision": True, "vision_model": "",
-        "vision_model_present": False, "context_length": 262144, "message": None, "hint": None,
+        "vision_model_present": False, "context_length": 262144, "thinking": True, "message": None, "hint": None,
     }
 
 
@@ -196,3 +197,50 @@ def test_the_status_tells_the_page_which_way_the_think_setting_goes(client_facto
         client = client_factory(builder_llm="fake", ollama_think=setting)
         assert client.get("/api/builder/status").json()["think"] == setting
     assert client_factory().get("/api/builder/status").json()["think"] == "on"  # (not set up: still says, since the switch is drawn before anything is)
+
+
+# ------------------------------------------------------------------ a model with another name, or another abilities (DESIGN.md §50.2, criteria 571 to 575)
+def test_a_name_without_its_tag_is_told_which_names_of_that_family_ollama_has(client_factory):
+    """`qwen4` typed where Ollama has `qwen4:8b`: the commonest slip. The hint names the likeliest, and the studio does not pick for the person."""
+    with FakeOllama(models=("llama3:8b", "qwen4:8b", "qwen4:32b")) as server:
+        client = client_factory(ollama_url=server.url, ollama_model="qwen4")
+        body = client.post("/api/builder/test").json()
+    assert body["model_present"] is False
+    assert "ollama pull qwen4." in body["hint"] and "qwen4:8b, qwen4:32b" in body["hint"] and "llama3" not in body["hint"] and "ollama list" in body["hint"]
+
+
+def test_the_hint_lists_what_ollama_has_when_nothing_is_close_and_says_when_there_is_more(client_factory):
+    names = tuple(f"m{i}:1b" for i in range(10))
+    with FakeOllama(models=names) as server:
+        body = client_factory(ollama_url=server.url, ollama_model="qwen4").post("/api/builder/test").json()
+    assert "Ollama has: m0:1b, m1:1b, m2:1b, m3:1b, m4:1b, m5:1b, m6:1b, m7:1b and more." in body["hint"] and "m8:1b" not in body["hint"]
+
+
+def test_with_no_models_at_all_the_hint_is_just_the_pull_command(client_factory):
+    with FakeOllama(models=()) as server:
+        body = client_factory(ollama_url=server.url, ollama_model="qwen4").post("/api/builder/test").json()
+    assert body["hint"] == "Pull it on the Ollama machine: ollama pull qwen4"
+
+
+def test_a_bare_name_that_is_installed_with_latest_is_found_as_ollama_reads_it(client_factory):
+    with FakeOllama(models=("qwen4:latest",)) as server:
+        body = client_factory(ollama_url=server.url, ollama_model="qwen4").post("/api/builder/test").json()
+    assert body["model_present"] is True and body["message"] is None and body["hint"] is None
+
+
+@pytest.mark.parametrize("capabilities, setting, override, expected", [
+    (("completion", "thinking"), "on", None, True),  # a model that thinks is asked to, as the setting says
+    (("completion", "tools"), "on", None, None),  # one that does not is sent nothing: Ollama refuses `think: true` for it
+    (("completion", "tools"), "on", True, None),  # even when the message's own switch is on
+    (("completion", "tools"), "off", None, False),  # `off` is still sent as the setting says
+    (("completion", "tools"), "model", None, None),
+    ((), "on", None, True),  # an Ollama that lists no abilities has not said, so the setting stands
+])
+def test_a_model_that_cannot_think_is_never_asked_to(client_factory, capabilities, setting, override, expected):
+    with FakeOllama(models=("qwen4:8b",), capabilities=capabilities) as server:
+        client = client_factory(ollama_url=server.url, ollama_model="qwen4:8b", ollama_think=setting)
+        service = client.app.state.builder
+        assert service.think(override) is (override if override is not None else {"on": True, "off": False, "model": None}[setting])  # before any look, the override or the setting stands
+        probe = service.probe(fresh=True)
+        assert probe.thinking is (None if not capabilities else "thinking" in capabilities)
+        assert service.think(override) is expected

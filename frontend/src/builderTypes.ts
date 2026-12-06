@@ -50,6 +50,7 @@ export interface BuilderTest {
   vision_model: string;
   vision_model_present: boolean;
   context_length: number | null;
+  thinking?: boolean | null; // whether Ollama says the model can think; null when it did not say (DESIGN.md §50.2)
   message: string | null;
   hint: string | null;
 }
