@@ -1,4 +1,4 @@
-import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uploadImage } from "./api";
 import { Lightbox } from "./components/Dialogs";
@@ -8,7 +8,7 @@ import { EDGE_CAP, MASTER_WORK_LONG_SIDE, WORK_LONG_SIDE, edgeLimitsFor, workSiz
 import { masterDownload, masterSize, previewDownloadTitle } from "./master";
 import { isTiffFile } from "./paste";
 import { CAPS, makeImage, makeRun } from "./testdata";
-import { localEditFor, masterItem, masterWords, megapixelsText, type TrayItem } from "./tray";
+import { edgeOfRun, localEditFor, masterItem, masterWords, megapixelsText, type TrayItem } from "./tray";
 import type { Capabilities } from "./types";
 import { useTray } from "./useTray";
 import { viewerKnown, viewerItems } from "./viewer";
@@ -53,6 +53,22 @@ describe("the mask's size and the edge's limits for a TIFF master", () => {
     const plain: TrayItem = { ...base, width: 11648, height: 8736, mask };
     expect(localEditFor([master], LIMITS)).toEqual({ base: 1, grow: 91, feather: 137 }); // 11648 / 128 and 11648 / 85: both well inside 728
     expect(localEditFor([plain], LIMITS)).toEqual({ base: 1, grow: 64, feather: 64 }); // the same picture as an ordinary one is held to 64
+  });
+
+  // Reuse on a run that was a local edit puts the marked region back on its picture, with the edge it had. The edge is read back from the run's grow and feather, by the limits of the
+  // picture it goes onto: a master's are wider. Without this, the two wider edges of a hundred-megapixel TIFF look the same (both held to 64) and Reuse would pick the wrong one.
+  it("reads a past run's edge with the limits the picture has, so a TIFF's wide edges are told apart", () => {
+    const master = { width: 11648, height: 8736, master: { bytes: 610_000_000, bits: 16, profile: null } };
+    const plain = { width: 11648, height: 8736 };
+    const soft = { grow: 91, feather: 137 }; // what Soft makes on 11648 pixels
+    const veryLarge = { grow: 182, feather: 364 }; // and Very soft: 11648 / 64 and 11648 / 32
+    expect(edgeOfRun(soft, master, LIMITS)).toBe("soft");
+    expect(edgeOfRun(veryLarge, master, LIMITS)).toBe("very-soft");
+    expect(edgeOfRun({ grow: 23, feather: 0 }, master, LIMITS)).toBe("hard");
+    // the same numbers on an ordinary picture are held to 64 and 64, where Soft and Very soft are one edge: the first of them wins, so Very soft is read back as Soft
+    expect(edgeOfRun(veryLarge, plain, LIMITS)).toBe("soft");
+    // and a picture the server's limits do not widen (an old server, no divisor) is read by the ordinary ones even when it is a master
+    expect(edgeOfRun(veryLarge, master, { grow: LIMITS.grow, feather: LIMITS.feather })).toBe("soft");
   });
 });
 
@@ -165,6 +181,20 @@ describe("adding a TIFF to the tray", () => {
     const plain = makeRun({ images: [makeImage(0)] });
     expect(viewerKnown(plain, viewerItems(plain).find((entry) => entry.kind === "result")!).master).toBeNull();
   });
+
+  // "Edit this" on a SOURCE picture of an edit (the viewer pages through the sources too) must carry its master as well, or a TIFF that went in would come back to the tray as an
+  // ordinary picture: no badge, a 1024 mask and the ordinary edge limits, and the edit would be refused or made on the preview.
+  it("carries a source's master to the tray too, and nothing for an ordinary source", () => {
+    const source = (master?: { bytes: number; download_url: string }) => ({
+      position: 1, role: "reference" as const, id: "in1", width: 600, height: 400, has_alpha: false, url: "/api/images/in1", thumb_url: "/api/images/in1/thumb", can_4k: false,
+      four_k_size: null, can_enlarge: false, enlarge_size: null, four_k: null, ...(master ? { master: { ...master, url: "/api/images/in1/tiff" } } : {}),
+    });
+    const run = makeRun({ mode: "edit", prompt: "tidy it", inputs: [source({ bytes: 5, download_url: "/api/images/in1/tiff?download=1" })] });
+    const item = viewerItems(run).find((entry) => entry.kind === "source")!;
+    expect(viewerKnown(run, item).master).toEqual({ bytes: 5, bits: null, profile: null });
+    const ordinary = makeRun({ mode: "edit", prompt: "tidy it", inputs: [source()] });
+    expect(viewerKnown(ordinary, viewerItems(ordinary).find((entry) => entry.kind === "source")!).master).toBeNull();
+  });
 });
 
 // ------------------------------------------------------------------ the tray and the editor, as drawn
@@ -200,6 +230,26 @@ describe("the tray with a TIFF in it", () => {
   it("shows nothing about TIFFs for an ordinary picture", () => {
     drawTray([tile({ name: "photo.png", width: 1000, height: 800 })]);
     expect(document.querySelector('[data-master="true"]')).toBeNull();
+    expect(document.querySelector('[data-note="master"]')).toBeNull();
+  });
+});
+
+describe("the mask editor opened from the tray", () => {
+  // The editor tests below give the editor its `master` flag directly. This one holds the WIRING: the tray must tell the editor the picture it opens is a TIFF master, or the person
+  // marks a hundred-megapixel picture on a 1024-pixel region and is told nothing about the TIFF.
+  const opened = () => screen.getByTestId("mask-canvas") as HTMLCanvasElement;
+
+  it("is made at 2048 pixels for a TIFF master, with the note about it", () => {
+    drawTray([tile({ master: { bytes: 610_000_000, bits: 16, profile: null } })]);
+    fireEvent.click(document.querySelector('[data-action="mark"]') as HTMLElement);
+    expect([opened().width, opened().height]).toEqual([2048, 1536]);
+    expect(document.querySelectorAll('[data-note="master"]').length).toBeGreaterThan(1); // the tray's note, and the editor's
+  });
+
+  it("is made at 1024 pixels for an ordinary picture, with no note", () => {
+    drawTray([tile({ name: "photo.png", width: 4000, height: 3000 })]);
+    fireEvent.click(document.querySelector('[data-action="mark"]') as HTMLElement);
+    expect([opened().width, opened().height]).toEqual([1024, 768]);
     expect(document.querySelector('[data-note="master"]')).toBeNull();
   });
 });
