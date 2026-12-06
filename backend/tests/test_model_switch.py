@@ -33,7 +33,9 @@ def unload(client, model=None, expect: int = 200):
 
 
 def alive(client) -> dict[str, bool]:
-    return {kind: c.alive() for kind, c in client.app.state.jobs._clients.items()}
+    """Which KINDS of model have a live worker: the image model, and the music model (any of the three, whose keys are "music:<model>:" since 1.31, DESIGN.md §51.3)."""
+    clients = client.app.state.jobs._clients.items()
+    return {kind: any(c.alive() for key, c in clients if key.split(":")[0] == kind) for kind in ("image", "music")}
 
 
 # ------------------------------------------------------------------ switching

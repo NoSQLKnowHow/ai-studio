@@ -42,6 +42,7 @@ from . import fourk as fourk_mod
 from . import vector as vector_mod
 from .fourk import NotEligible
 from . import inputs as inputs_mod
+from . import musicmodels as music_models
 from . import localedit
 from . import tiffmaster
 from .jobs import (
@@ -295,6 +296,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.get("/api/capabilities")
     async def capabilities(request: Request) -> dict[str, Any]:
+        default_music = music_models.info(settings.music_default)
+        default_music_seconds = music_models.max_seconds_for(default_music, settings.music_max_seconds)
         jobs = jobs_of(request)
         width, height = P.DEFAULT_SIZE  # the page reads its default shape from "defaults" below and has no number of its own (DESIGN.md §34.4)
         supports = jobs.supports()
@@ -333,10 +336,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 "annotations": {"tags_max": TAGS_MAX, "tag_chars": TAG_CHARS, "notes_chars": NOTES_CHARS, "search_chars": SEARCH_CHARS, "search_words": SEARCH_WORDS, "suggest_max": settings.tag_suggestions},  # §45.7
                 "speech": speech_limits(settings),
                 "video": video_limits(settings, jobs.video.info(), jobs.video.timings()),  # DESIGN.md §46.10
-                "music": {
-                    "duration": {"min": P.MUSIC_DURATION_MIN, "max": settings.music_max_seconds, "default": P.MUSIC_DEFAULT_SECONDS},
+                "music": {  # the default model's (the Music tab starts on it); each model's own are in `music.models` below (DESIGN.md §51.3)
+                    "duration": {"min": P.MUSIC_DURATION_MIN, "max": default_music_seconds, "default": min(P.MUSIC_DEFAULT_SECONDS, default_music_seconds)},
                     "tracks": {"min": 1, "max": settings.music_max_tracks},
-                    "steps": {"min": P.MUSIC_STEPS_MIN, "max": P.MUSIC_STEPS_MAX, "default": P.MUSIC_DEFAULT_STEPS},
+                    "steps": {"min": default_music.steps[0], "max": default_music.steps[1], "default": default_music.steps[2]},
                     "description_chars": P.MUSIC_DESCRIPTION_MAX,
                     "lyrics_chars": P.MUSIC_LYRICS_MAX,
                     "field_chars": P.MUSIC_FIELD_MAX,

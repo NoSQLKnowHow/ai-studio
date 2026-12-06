@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import presets as P
 from . import vector as V
+from . import musicmodels as music_models
 from .config import Settings
 from .localedit import EDGE_CAP, FEATHER_DEFAULT, GROW_DEFAULT, words_with_hint
 from .video import registry as video_registry
@@ -64,6 +65,7 @@ class RunOptions(BaseModel):
     full: Optional[FullSize] = None  # Generate only: the size and steps this run stands in for (DESIGN.md §23.1)
     duration: Optional[int] = None  # Music only: the most seconds of music to make; the model may stop sooner (DESIGN.md §26.3)
     tracks: Optional[int] = None  # Music only: how many versions of the same description
+    music_model: Optional[str] = None  # Music only: which music model (`musicmodels.ids()`); absent = the studio's default (DESIGN.md §51)
     fields: Optional[dict[str, str]] = None  # Music only: what the page's fields said, kept for Reuse and never interpreted
     # Vector only (DESIGN.md §31.12.5). Each is None when not sent, and the server then uses the default of §31.12.2 (`steps`, `seed` and `num_images`
     # are the ones every mode has: the steps and the seed of the drawing, and the number of versions). The text ones are plain strings and not Literals
@@ -174,6 +176,7 @@ class ResolvedRun:
     lyrics: Optional[str] = None  # Music: what the user wrote, None for an instrumental track
     duration: Optional[int] = None  # Music: seconds, an upper bound
     fields: Optional[dict[str, str]] = None  # Music: the page's fields, for Reuse
+    music_model: Optional[str] = None  # Music: the model's id (`musicmodels`), always filled in
     # Vector: what the clean-up is asked for. For a vector run `prompt` is the user's idea, `effective_prompt` the recipe sent to the model,
     # `negative_prompt` the fixed negative, `width` and `height` the drawing's pixel size and `cfg_scale` the guidance (§31.12.6).
     vector: Optional[V.VectorOptions] = None
@@ -229,6 +232,7 @@ class ResolvedRun:
                 "tracks": self.num_images,
                 "instrumental": self.instrumental,
                 "fields": self.fields or {},
+                "music_model": self.music_model,
             }
         return {
             "width": self.width,
@@ -283,21 +287,32 @@ def _resolve_music(req: RunCreate, settings: Settings) -> ResolvedRun:
     elif len(description) > P.MUSIC_DESCRIPTION_MAX:
         errors.append((("prompt",), f"The description is {len(description)} characters; the limit is {P.MUSIC_DESCRIPTION_MAX}."))
 
+    try:  # the model decides what is allowed: its length, its steps, and whether it can sing at all (DESIGN.md §51.2)
+        model = music_models.info(opts.music_model or settings.music_default)
+    except music_models.UnknownMusicModel as exc:
+        errors.append((("options", "music_model"), str(exc)))
+        model = music_models.info(settings.music_default)  # (so that the rest is checked too, and all the problems are told at once)
+
     lyrics = (req.lyrics or "").strip() or None
     if lyrics is not None and len(lyrics) > P.MUSIC_LYRICS_MAX:
         errors.append((("lyrics",), f"The lyrics are {len(lyrics)} characters; the limit is {P.MUSIC_LYRICS_MAX}."))
+    if lyrics is not None and not model.lyrics:
+        singers = ", ".join(other.name for other in music_models.MODELS if other.lyrics)
+        errors.append((("lyrics",), f"{model.name} makes instrumental music only. Take the lyrics off, or choose a model that sings ({singers})."))
 
-    duration = opts.duration if opts.duration is not None else P.MUSIC_DEFAULT_SECONDS
-    if not P.MUSIC_DURATION_MIN <= duration <= settings.music_max_seconds:
-        errors.append((("options", "duration"), f"Must be between {P.MUSIC_DURATION_MIN} and {settings.music_max_seconds} seconds."))
+    longest = music_models.max_seconds_for(model, settings.music_max_seconds)
+    duration = opts.duration if opts.duration is not None else min(P.MUSIC_DEFAULT_SECONDS, longest)
+    if not P.MUSIC_DURATION_MIN <= duration <= longest:
+        errors.append((("options", "duration"), f"Must be between {P.MUSIC_DURATION_MIN} and {longest} seconds for {model.name}."))
 
     tracks = opts.tracks if opts.tracks is not None else 1
     if not 1 <= tracks <= settings.music_max_tracks:
         errors.append((("options", "tracks"), f"Must be between 1 and {settings.music_max_tracks}."))
 
-    steps = opts.steps if "steps" in sent else P.MUSIC_DEFAULT_STEPS
-    if not P.MUSIC_STEPS_MIN <= steps <= P.MUSIC_STEPS_MAX:
-        errors.append((("options", "steps"), f"Must be between {P.MUSIC_STEPS_MIN} and {P.MUSIC_STEPS_MAX}."))
+    fewest, most, usual = model.steps
+    steps = opts.steps if "steps" in sent else usual
+    if not fewest <= steps <= most:
+        errors.append((("options", "steps"), f"Must be between {fewest} and {most} for {model.name}."))
 
     if opts.seed is not None and not 0 <= opts.seed <= P.SEED_MAX:
         errors.append((("options", "seed"), f"Must be between 0 and {P.SEED_MAX}."))
@@ -327,7 +342,7 @@ def _resolve_music(req: RunCreate, settings: Settings) -> ResolvedRun:
     return ResolvedRun(
         mode="music", prompt=description, effective_prompt=description, negative_prompt=None, width=None, height=None,
         steps=steps, seed=seed, seed_was_random=seed_was_random, num_images=tracks, cfg_scale=None, transparent=False,
-        lyrics=lyrics, duration=duration, fields=dict(fields) if fields else None,
+        lyrics=lyrics, duration=duration, fields=dict(fields) if fields else None, music_model=model.id,
     )
 
 
@@ -528,7 +543,7 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
     sent = opts.model_fields_set
     errors.extend(_vector_only_errors(sent))
     errors.extend(_video_only_errors(sent))
-    for name in ("duration", "tracks", "fields"):
+    for name in ("duration", "tracks", "fields", "music_model"):
         if name in sent:
             errors.append((("options", name), "Only used for music."))
     if req.lyrics is not None:

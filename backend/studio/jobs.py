@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import __version__, fourk, sysinfo
+from . import musicmodels as music_models
 from . import inputs as inputs_mod
 from . import presets as P
 from . import vector as vector_mod
@@ -50,14 +51,16 @@ log = logging.getLogger("studio.jobs")
 RUN_EVENTS = frozenset({"run_started", "progress", "image_done", "track_done", "piece_done", "video_done", "run_finished", "run_failed", "run_canceled"})
 FAKE_MODEL_ID = "fake-pipeline"
 FAKE_MUSIC_MODEL_ID = "fake-music"
-KINDS = ("image", "music")  # the two fixed models; only one model is ever loaded (DESIGN.md §26.4)
+KINDS = ("image", "music")  # the two kinds named by the model-loading API; only one model is ever loaded (DESIGN.md §26.4)
 SPEECH = "speech"  # the third kind (DESIGN.md §38.3): one speech engine in one variant, so its worker is identified by `model_key`
+MUSIC = "music"  # since 1.31 a music model is one of three (DESIGN.md §51), so its worker is identified by `model_key` too: "music:<model id>:"
 
 
 def model_key(kind: str, engine: str = "", variant: str = "") -> str:
-    """What identifies the worker that holds a model: "image", "music", "speech:<engine>:<variant>" or "video:<engine>:<variant>". Two speech workers are different models
-    (a different engine, or a different checkpoint of one engine), so changing from one to the other stops the loaded one first; so does a video clip's quality (DESIGN.md §46.6)."""
-    return f"{kind}:{engine}:{variant}" if kind in (SPEECH, VIDEO) else kind
+    """What identifies the worker that holds a model: "image", "music:<model>:", "speech:<engine>:<variant>" or "video:<engine>:<variant>". Two speech workers are different models
+    (a different engine, or a different checkpoint of one engine), so changing from one to the other stops the loaded one first; so does a video clip's quality (DESIGN.md §46.6),
+    and so does a music model (MiniMax-Music3, Stable Audio 3.0 and ACE-Step 1.5 are three workers, never two at once: §51.3)."""
+    return f"{kind}:{engine}:{variant}" if kind in (SPEECH, VIDEO, MUSIC) else kind
 
 
 def key_kind(key: Optional[str]) -> Optional[str]:
@@ -159,7 +162,7 @@ class JobManager:
         self.storage = storage
         self.bus = bus
         # One worker process per model, never both alive: `_worker` is the one in use (or the last one used).
-        self._clients = {kind: WorkerClient(settings, self._on_worker_event, kind) for kind in KINDS}  # speech workers are added when first needed
+        self._clients = {"image": WorkerClient(settings, self._on_worker_event, "image")}  # a music, speech or video worker is added when first needed
         self._worker = self._clients["image"]
         self._model: Optional[str] = None  # the model key the worker state is about ("image", "music", "speech:<engine>:<variant>"); None when nothing is loaded
         self._wakeup = asyncio.Event()
@@ -189,7 +192,7 @@ class JobManager:
         self._janitor_task: Optional[asyncio.Task] = None
         self._uploads_task: Optional[asyncio.Task] = None
         self._probe: dict[str, Any] = {"state": "pending"}
-        self._music_probe: dict[str, Any] = {"state": "pending"}
+        self._music_probes: dict[str, dict[str, Any]] = {model_id: {"state": "pending"} for model_id in music_models.ids()}  # music model id -> the result of its start-up check (§51)
         self._speech_probes: dict[str, dict[str, Any]] = {}  # engine id -> the result of its start-up check (DESIGN.md §38.3)
         self._video_probes: dict[str, dict[str, Any]] = {}  # video engine id -> the result of its start-up check (DESIGN.md §46.6)
         self._video_check_task: Optional[asyncio.Task] = None  # the check the person asked for again (`recheck_video`), while it runs
@@ -265,8 +268,9 @@ class JobManager:
         if key_kind(kind) == VIDEO:  # "video:<engine>:<variant>": what the Model filter tells Draft from Final by (DESIGN.md §46.16 item 23)
             _kind, engine, variant = kind.split(":", 2)
             return f"{video_registry.info(engine).model_id} · {variant}"
-        if kind == "music":
-            return FAKE_MUSIC_MODEL_ID if self.settings.pipeline == "fake" else self.settings.music_model
+        if key_kind(kind) == MUSIC:  # "music:<model>:" (or a bare "music", the default model): the repository the person set, or the fake's own id
+            chosen = music_models.info(kind.split(":")[1] if ":" in kind else self.settings.music_default)
+            return chosen.fake_id if self.settings.pipeline == "fake" else self.settings.music_repo_for(chosen.id)
         return FAKE_MODEL_ID if self.settings.pipeline == "fake" else self.settings.model
 
     def worker_status(self) -> dict[str, Any]:
@@ -277,7 +281,7 @@ class JobManager:
             **self._worker_state,
             "pipeline": self.settings.pipeline,
             "model": key_kind(self._model),  # "image", "music", "speech" or "video"
-            "engine": self._model.split(":")[1] if key_kind(self._model) in (SPEECH, VIDEO) else None,  # which speech or video engine and variant (DESIGN.md §38.3, §46.6)
+            "engine": self._model.split(":")[1] if key_kind(self._model) in (SPEECH, VIDEO, MUSIC) else None,  # which speech or video engine and variant (DESIGN.md §38.3, §46.6), or which music model (§51)
             "variant": self._model.split(":")[2] if key_kind(self._model) in (SPEECH, VIDEO) else None,
             "pid": self._worker.pid,
             "unload_at": unload_at,
@@ -311,16 +315,64 @@ class JobManager:
                 "speech_min_free_gb": self.settings.speech_min_free_gb, "video_min_free_gb": self._video_needed_gb(self.video.engine_id()),
                 "worker_rss_gb": sysinfo.process_rss_gb(self._worker.pid)}
 
+    def _music_key(self, model_id: Optional[str] = None) -> str:
+        """The model key of a music model ("music:<id>:"); no id is the studio's default model (`STUDIO_MUSIC_DEFAULT`). Raises music_models.UnknownMusicModel."""
+        return model_key(MUSIC, music_models.info(model_id or self.settings.music_default).id)
+
+    def music_models_status(self) -> list[dict[str, Any]]:
+        """What the page needs to know of each music model (DESIGN.md §51.3): who it is, what it can do (so the page shows only the fields it takes: lyrics, the length, the steps), and whether
+        its start-up check passed here (`available`, with the reason and the hint when it did not). The limits are the model's, lowered to the person's own `STUDIO_MUSIC_MAX_SECONDS`."""
+        out = []
+        for model in music_models.MODELS:
+            probe = self._music_probes.get(model.id) or {"state": "pending"}
+            error = probe.get("error") or {}
+            longest = music_models.max_seconds_for(model, self.settings.music_max_seconds)
+            out.append({
+                "id": model.id, "name": model.name, "url": model.url, "licence": model.licence, "gated": model.gated, "lyrics": model.lyrics, "exact_length": model.exact_length,
+                "description": model.description, "model": self.model_id_for(self._music_key(model.id)),
+                "duration": {"min": P.MUSIC_DURATION_MIN, "max": longest, "default": min(P.MUSIC_DEFAULT_SECONDS, longest)},
+                "steps": {"min": model.steps[0], "max": model.steps[1], "default": model.steps[2]},
+                "available": probe.get("state") == "done", "state": probe.get("state"), "reason": error.get("message"), "hint": error.get("hint"),
+            })
+        return out
+
     def music_status(self) -> dict[str, Any]:
-        """Whether the music model can run here (DESIGN.md §26.3): the result of the start-up check of its libraries."""
-        probe = self._music_probe
-        error = probe.get("error") or {}
+        """Whether music can be made here (DESIGN.md §26.3, §51.3): **at least one** music model's start-up check passed. `available`, `state`, `reason` and `hint` are the Music tab's as a
+        whole (the default model's own words when none passed), and `models` is each model's own."""
+        models = self.music_models_status()
+        default = next(item for item in models if item["id"] == self.settings.music_default)
+        usable = [item for item in models if item["available"]]
+        states = {item["state"] for item in models}
+        state = "done" if usable else "running" if "running" in states else "pending" if "pending" in states else "failed"
+        speaking = usable[0] if usable else default
         return {
-            "available": probe.get("state") == "done",
-            "state": probe.get("state"),
-            "reason": error.get("message"),
-            "hint": error.get("hint"),
+            "available": bool(usable),
+            "state": state,
+            "reason": None if usable else speaking["reason"],
+            "hint": None if usable else speaking["hint"],
+            "default": self.settings.music_default if default["available"] or not usable else usable[0]["id"],
+            "models": models,
         }
+
+    def _music_key_checked(self, model_id: str = "") -> str:
+        """The model key of a music model that can be loaded, or ModelRefused (422 for a name that is not a model, 409 for one whose start-up check failed)."""
+        try:
+            key = self._music_key(model_id)
+        except music_models.UnknownMusicModel as exc:
+            raise ModelRefused(422, "unknown_model", str(exc)) from exc
+        problem = self.music_model_check(model_id)
+        if problem is not None:
+            raise ModelRefused(409, "engine_unavailable", problem[0], problem[1])
+        return key
+
+    def music_model_check(self, model_id: Optional[str]) -> Optional[tuple[str, Optional[str]]]:
+        """Why a music model cannot be used right now, as (the reason, a hint), or None when it can. A model whose start-up check has not finished is let through (it is checked again when it loads)."""
+        chosen = music_models.info(model_id or self.settings.music_default)
+        probe = self._music_probes.get(chosen.id) or {"state": "pending"}
+        if probe.get("state") == "failed":
+            error = probe.get("error") or {}
+            return (f"{chosen.name} can't run here: {error.get('message') or 'its start-up check failed.'}", error.get("hint"))
+        return None
 
     def speech_status(self) -> dict[str, Any]:
         """Whether the Speech tab can work here, and what each engine says (DESIGN.md §38.3): `capabilities.speech`. An engine is *checking* until its
@@ -622,6 +674,10 @@ class JobManager:
         claims: list[str] = []
         filed_in, keep = self._check_prompt_ref(run)
         family_id, variation_json = self._check_variation(run)
+        if run.mode == "music":  # the model this run is for must be one that can run here (its start-up check failed: say why, at the field, with nothing queued)
+            problem = self.music_model_check(run.music_model)
+            if problem is not None:
+                raise RunRequestError([(("options", "music_model"), problem[0] + (f" {problem[1]}" if problem[1] else ""))])
         if run.mode == "edit" or (run.mode == "video" and run.inputs):  # an edit's pictures, or a clip's start picture: copied into a folder the run owns
             sources, problems = inputs_mod.resolve_refs(self.db, self.storage, list(run.inputs))
             if problems:
@@ -657,7 +713,7 @@ class JobManager:
             "cfg_scale": run.cfg_scale,
             "seed": run.seed,
             "num_images": run.num_images,
-            "model_id": self.model_id_for(model_key(VIDEO, run.video.engine, run.video.variant) if run.video else "music" if run.mode == "music" else "image"),
+            "model_id": self.model_id_for(model_key(VIDEO, run.video.engine, run.video.variant) if run.video else self._music_key(run.music_model) if run.mode == "music" else "image"),
             "options_json": json.dumps(run.options_snapshot()),
             "lyrics": run.lyrics,
         }
@@ -1752,13 +1808,14 @@ class JobManager:
                 self.bus.publish("worker.state", self.worker_status())
 
     # ------------------------------------------------------------ load and unload on request (DESIGN.md §25)
-    @staticmethod
-    def _kind_of(row: sqlite3.Row) -> str:
+    def _kind_of(self, row: sqlite3.Row) -> str:
         """The model key of the worker a run needs (`model_key`). A speech or video run says which engine and variant in its options (DESIGN.md §38.6, §46.6)."""
         if row["mode"] in (SPEECH, VIDEO):  # a clip says which engine and which quality's checkpoint in its options (DESIGN.md §46.6)
             options = json.loads(row["options_json"])
             return model_key(row["mode"], options["engine"], options["variant"])
-        return "music" if row["mode"] == "music" else "image"
+        if row["mode"] == "music":  # a run from before 1.31 has no model in its options: MiniMax-Music3 made it
+            return self._music_key(json.loads(row["options_json"] or "{}").get("music_model") or music_models.MINIMAX)
+        return "image"
 
     async def _prepare_worker(self, kind: str) -> bool:
         """Make the worker for model key `kind` the one that is running, starting it (and stopping the other model's, which is idle:
@@ -1795,6 +1852,8 @@ class JobManager:
             key = self._speech_key(engine, variant)
         if kind == VIDEO:
             key = self._video_key(engine, variant)
+        if kind == MUSIC:  # the model's id (`musicmodels`); empty is the default one (DESIGN.md §51.3)
+            key = self._music_key_checked(engine)
         if self.settings.idle_timeout_min <= 0:
             raise ModelRefused(409, "no_idle_time",
                                "The model unloads as soon as it is idle (STUDIO_IDLE_TIMEOUT_MIN=0), so loading it ahead of "
@@ -1964,7 +2023,8 @@ class JobManager:
         """Check each pipeline and the GPU without loading weights, so problems show before the first job. The image
         model's result sets the worker state when it failed; the music model's only says whether the Music tab can work."""
         self._probe = {"state": "running"}
-        self._music_probe = {"state": "running"}
+        music_ids = music_models.ids()
+        self._music_probes = {model_id: {"state": "running"} for model_id in music_ids}  # each music model is checked in a worker of its own (DESIGN.md §51.3)
         # Each speech engine is checked in a worker process of its own, with its own libraries first on the path (DESIGN.md §38.3); an engine whose module
         # cannot even be imported is recorded without starting a process
         engines = speech_registry.engine_ids(self.settings.pipeline, self.settings.speech_engines)
@@ -1974,9 +2034,10 @@ class JobManager:
         # whether ffmpeg can make the audiobook file (DESIGN.md §44.4) is looked at now, off the event loop, so that the first `capabilities` request finds it known
         await asyncio.to_thread(self.speech.audiobooks.tools)
         await asyncio.to_thread(self.video.tools)  # and whether ffmpeg and ffprobe can be run for clips (DESIGN.md §46.8)
-        result, music, video, *speech = await asyncio.gather(
-            self._probe_subprocess("image"), self._probe_subprocess("music"), self._probe_video_engine(video_engine),
-            *(self._probe_speech_engine(e) for e in engines))
+        result, video, *rest = await asyncio.gather(
+            self._probe_subprocess("image"), self._probe_video_engine(video_engine),
+            *(self._probe_subprocess(self._music_key(model_id)) for model_id in music_ids), *(self._probe_speech_engine(e) for e in engines))
+        music, speech = rest[:len(music_ids)], rest[len(music_ids):]
         if video.get("ok"):
             self._video_probes[video_engine] = {"state": "done", "device": video.get("device")}
             log.info("video capability check passed")
@@ -1999,13 +2060,14 @@ class JobManager:
             if self._current is None and not self._worker.alive():
                 state = "unavailable" if error.get("kind") == "unavailable" else "error"
                 self._set_worker_state(state, error.get("message"), error.get("hint"))
-        if music.get("ok"):
-            self._music_probe = {"state": "done", "supports": music.get("supports") or {}, "device": music.get("device")}
-            log.info("music capability check passed: %s", music.get("device"))
-        else:
-            error = music.get("error") or {}
-            self._music_probe = {"state": "failed", "error": error}
-            log.warning("music capability check failed: %s", error.get("message"))
+        for model_id, outcome in zip(music_ids, music):
+            if outcome.get("ok"):
+                self._music_probes[model_id] = {"state": "done", "supports": outcome.get("supports") or {}, "device": outcome.get("device")}
+                log.info("music capability check passed for %s: %s", model_id, outcome.get("device"))
+            else:
+                error = outcome.get("error") or {}
+                self._music_probes[model_id] = {"state": "failed", "error": error}
+                log.warning("music capability check failed for %s: %s", model_id, error.get("message"))
         self.publish_capabilities()
         self.bus.publish("worker.state", self.worker_status())
 

@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Mapping, Optional
 from urllib.parse import urlsplit
 
+from . import musicmodels as music_models
+
 PIPELINES = ("real", "fake")
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off", ""}
@@ -61,9 +63,13 @@ class Settings:
     variations_from_picture: bool = False
     tag_suggestions: int = 5  # how many tags Suggest asks the Prompt builder's model for; 0 switches Suggest off (DESIGN.md §45.6)
     hub_mode: str = "auto"  # where model files come from (DESIGN.md §26.11): "auto" cache first, "offline" never online, "online" as before
-    music_model: str = "MiniMaxAI/MiniMax-Music3"
+    music_model: str = "MiniMaxAI/MiniMax-Music3"  # MiniMax-Music3's id or folder (kept under this name since 1.8); the other music models have their own settings below
+    music_model_stable_audio: str = "stabilityai/stable-audio-3-medium"  # Stable Audio 3.0 (DESIGN.md §51); gated on Hugging Face: HF_TOKEN
+    music_model_ace_step: str = "ACE-Step/acestep-v15-xl-turbo-diffusers"  # ACE-Step 1.5, the XL turbo checkpoint (8 steps); another checkpoint may be named here
+    music_ace_instrumental: str = "tag"  # how ACE-Step is asked for no singing: "tag" sends the lyrics `[Instrumental]`, "empty" sends none (DESIGN.md §51.4: the Spark will say which it follows)
+    music_default: str = "minimax-music3"  # the model the Music tab starts on and a request that names none uses (`musicmodels.ids()`)
     music_min_free_gb: Optional[float] = None  # like min_free_gb, for the music model (about 24 GB loaded)
-    music_max_seconds: int = 300  # the longest `duration` a run may ask for (the model's own limit is 360)
+    music_max_seconds: int = 300  # the longest `duration` a run may ask for; each model also has its own limit (MiniMax 360, Stable Audio 380, ACE-Step 600: musicmodels.py)
     music_max_tracks: int = 4  # versions per music run
     music_libs: Optional[Path] = None  # a folder put first on the music worker's Python path (the image's own diffusers 0.40.0)
     upscaler_model: Optional[Path] = None  # Enlarge's model file (DESIGN.md §28.3); None = $HF_HOME/upscalers/RealESRGAN_x2plus.pth
@@ -139,6 +145,11 @@ class Settings:
     def builder_configured(self) -> bool:
         """Whether the Prompt builder has what it needs to talk to a model: an address and a model name, or the scripted model of the tests."""
         return self.builder_llm == "fake" or bool(self.ollama_url and self.ollama_model)
+
+    def music_repo_for(self, model_id: str = "") -> str:
+        """The Hugging Face id (or folder) the music model `model_id` is loaded from; an empty id is the default model (DESIGN.md §51.3)."""
+        chosen = music_models.info(model_id or self.music_default).id
+        return {music_models.MINIMAX: self.music_model, music_models.STABLE_AUDIO: self.music_model_stable_audio, music_models.ACE_STEP: self.music_model_ace_step}[chosen]
 
     def speech_model_for(self, engine_id: str) -> str:
         """The model the person chose for a speech engine (STUDIO_SPEECH_<ID>_MODEL), or "" for the engine's own default."""
@@ -286,6 +297,14 @@ class Settings:
         if ollama_think not in OLLAMA_THINK_MODES:
             errors.append(f"STUDIO_OLLAMA_THINK={ollama_think!r} must be one of: {', '.join(OLLAMA_THINK_MODES)}.")
             ollama_think = cls.ollama_think
+        music_ace = env.get("STUDIO_MUSIC_ACE_INSTRUMENTAL", "").strip().lower() or cls.music_ace_instrumental
+        if music_ace not in ("tag", "empty"):
+            errors.append(f"STUDIO_MUSIC_ACE_INSTRUMENTAL={music_ace!r} must be tag or empty.")
+            music_ace = cls.music_ace_instrumental
+        music_default = env.get("STUDIO_MUSIC_DEFAULT", "").strip().lower() or cls.music_default
+        if music_default not in music_models.ids():
+            errors.append(f"STUDIO_MUSIC_DEFAULT={music_default!r} must be one of: {', '.join(music_models.ids())}.")
+            music_default = cls.music_default
         builder_llm = env.get("STUDIO_BUILDER_LLM", "").strip().lower() or cls.builder_llm
         if builder_llm not in BUILDER_LLMS:
             errors.append(f"STUDIO_BUILDER_LLM={builder_llm!r} must be one of: {', '.join(BUILDER_LLMS)}.")
@@ -371,8 +390,12 @@ class Settings:
             tag_suggestions=integer("STUDIO_TAG_SUGGESTIONS", cls.tag_suggestions, 0, 8),
             hub_mode=hub("STUDIO_LOCAL_FILES_ONLY", cls.hub_mode),
             music_model=text("STUDIO_MUSIC_MODEL", cls.music_model),
+            music_model_stable_audio=text("STUDIO_MUSIC_MODEL_STABLE_AUDIO", cls.music_model_stable_audio),
+            music_model_ace_step=text("STUDIO_MUSIC_MODEL_ACE_STEP", cls.music_model_ace_step),
+            music_default=music_default,
+            music_ace_instrumental=music_ace,
             music_min_free_gb=optional_float("STUDIO_MUSIC_MIN_FREE_GB", 0.0),
-            music_max_seconds=integer("STUDIO_MUSIC_MAX_SECONDS", cls.music_max_seconds, 10, 360),
+            music_max_seconds=integer("STUDIO_MUSIC_MAX_SECONDS", cls.music_max_seconds, 10, 600),
             music_max_tracks=integer("STUDIO_MUSIC_MAX_TRACKS", cls.music_max_tracks, 1, 8),
             music_libs=Path(env["STUDIO_MUSIC_LIBS"]).expanduser() if env.get("STUDIO_MUSIC_LIBS", "").strip() else None,
             upscaler_model=Path(env["STUDIO_UPSCALER_MODEL"]).expanduser() if env.get("STUDIO_UPSCALER_MODEL", "").strip() else None,

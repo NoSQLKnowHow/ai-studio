@@ -79,7 +79,10 @@ def test_the_music_tab_is_offered_and_its_limits_are_published(client, monkeypat
         time.sleep(0.05)
         caps = client.get("/api/capabilities").json()
     assert caps["modes"] == ["generate", "edit", "music"]
-    assert caps["music"] == {"available": True, "state": "done", "reason": None, "hint": None, "model": "fake-music"}
+    music = caps["music"]
+    assert {key: music[key] for key in ("available", "state", "reason", "hint", "model", "default")} == {
+        "available": True, "state": "done", "reason": None, "hint": None, "model": "fake-music", "default": "minimax-music3"}
+    assert [item["id"] for item in music["models"]] == ["minimax-music3", "stable-audio-3", "ace-step"]  # (1.31, DESIGN.md §51: each model's own words and limits; tested in test_music_models.py)
     assert caps["limits"]["music"] == {
         "duration": {"min": 10, "max": 300, "default": 60}, "tracks": {"min": 1, "max": 4},
         "steps": {"min": 10, "max": 60, "default": 30}, "description_chars": 2000, "lyrics_chars": 6000, "field_chars": 400}
@@ -114,7 +117,7 @@ def test_a_music_run_makes_a_track_you_can_play(client):
     assert run["status"] == "done" and run["images"] == [] and run["inputs"] == [] and run["lyrics"] is None
     assert run["prompt"] == "Genre: ambient. A slow piano." and run["model_id"] == "fake-music"
     assert run["options"] == {"duration": 30, "steps": 20, "seed": 5, "seed_was_random": False, "tracks": 1,
-                              "instrumental": True, "fields": {}}
+                              "instrumental": True, "fields": {}, "music_model": "minimax-music3"}  # (1.31: every music run says which of the models made it, §51)
     [track] = run["tracks"]
     assert track["seed"] == 5 and track["idx"] == 0 and track["sample_rate"] == SAMPLE_RATE and track["channels"] == 2
     assert track["seconds"] == MAX_SECONDS and track["url"] == f"/api/audio/{track['id']}"
@@ -513,7 +516,7 @@ def test_each_models_start_up_check_decides_its_own_availability(client_factory,
     def outcome(kind: str, ok: bool) -> dict:
         if ok:
             return {"event": "probe", "ok": True, "supports": {"edit": True}, "device": {"name": f"{kind} device"}}
-        return {"event": "probe", "ok": False, "error": {"kind": "error", "message": f"the {kind} check failed", "hint": None}}
+        return {"event": "probe", "ok": False, "error": {"kind": "error", "message": f"the {kind.split(':')[0]} check failed", "hint": None}}  # (a music key is "music:<model>:" since 1.31)
 
     async def probe(self, kind):
         return outcome(kind, image_ok if kind == "image" else music_ok)

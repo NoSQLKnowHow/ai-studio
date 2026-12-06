@@ -1,4 +1,4 @@
-"""Deterministic stand-in for MiniMax-Music3 (DESIGN.md §26.4).
+"""Deterministic stand-in for the music models (DESIGN.md §26.4; one stand-in for all three since 1.31, §51).
 
 Makes the whole music path testable without a GPU or the model: the same description, lyrics, duration, steps and seed
 always give the same short melody of sine tones (a few seconds, whatever the duration asked for, so tests are quick), and
@@ -10,7 +10,12 @@ steps), honours Cancel, and takes the same fault directives in the description a
     [fake:crash]  kill the worker process abruptly (exit code 3)
     [fake:noise]  write junk to stdout, to prove the protocol channel is protected
 
-A load failure is simulated like the image pipeline's (STUDIO_FAKE_LOAD_FAIL, STUDIO_FAKE_LOAD_DELAY_MS).
+A load failure is simulated like the image pipeline's (STUDIO_FAKE_LOAD_FAIL, STUDIO_FAKE_LOAD_DELAY_MS), and a model whose pipeline is "not installed" with
+STUDIO_FAKE_MUSIC_UNAVAILABLE (a comma-separated list of music model ids: their start-up check fails, as it does where diffusers lacks the pipeline).
+
+The three models differ the way the real ones do where it can be shown: a model that cannot sing (Stable Audio 3.0) plays no second voice whatever the lyrics, and only MiniMax-Music3
+has a "composing" stage (its language model writes the frames; the other two are diffusion models and have only the rendering steps). Each model's tune differs, so a test can tell
+which model made a track.
 """
 
 from __future__ import annotations
@@ -23,8 +28,8 @@ import sys
 import time
 from typing import Any
 
-from .. import wavfile
-from .base import MusicJob, MusicProgress, MusicResult, OutOfMemory, PipelineError, PipelineLoadError
+from .. import musicmodels, wavfile
+from .base import MusicJob, MusicProgress, MusicResult, OutOfMemory, PipelineError, PipelineLoadError, PipelineUnavailable
 from .fake import FakePipeline, parse_directives
 
 SAMPLE_RATE = 22_050
@@ -36,7 +41,7 @@ RENDER_STEPS = 10  # "rendering" steps to report at most
 
 
 def melody_seed(job: MusicJob, seed: int) -> int:
-    digest = hashlib.sha256(f"{seed}|{job.duration}|{job.steps}|{job.lyrics}|{job.prompt}".encode("utf-8")).digest()
+    digest = hashlib.sha256(f"{seed}|{job.duration}|{job.steps}|{job.lyrics}|{job.prompt}|{job.model_id}".encode("utf-8")).digest()
     return int.from_bytes(digest[:8], "big")
 
 
@@ -68,13 +73,19 @@ class FakeMusicPipeline:
     name = "fake"
     SUPPORTS = {"music": True, "instrumental": True, "step_progress": True, "cancel": True}
 
-    def __init__(self, step_delay_ms: int = 30):
+    def __init__(self, step_delay_ms: int = 30, engine: str = ""):
+        self.model = musicmodels.info(engine)  # which of the three it stands in for
         self.step_delay = step_delay_ms / 1000
         self._failed_once = False
         self._images = FakePipeline(step_delay_ms=step_delay_ms, fake_repo="fake/music")  # for the load-failure and load-delay switches (and the pretend download)
 
     @classmethod
-    def probe(cls) -> dict[str, Any]:
+    def probe(cls, engine: str = "") -> dict[str, Any]:
+        model = musicmodels.info(engine)
+        missing = {part.strip() for part in os.environ.get("STUDIO_FAKE_MUSIC_UNAVAILABLE", "").split(",") if part.strip()}
+        if model.id in missing:
+            raise PipelineUnavailable(f"The {model.name} pipeline is not installed here (simulated: STUDIO_FAKE_MUSIC_UNAVAILABLE).",
+                                      hint="Rebuild the image (docker compose build): it installs diffusers 0.40.0 for the music worker.")
         return {"pipeline": cls.name, "supports": dict(cls.SUPPORTS), "device": {"name": "fake (no GPU used)"}}
 
     def download_plan(self) -> Any:
@@ -98,14 +109,16 @@ class FakeMusicPipeline:
                 print("noise on stdout from the fake music pipeline", flush=True)
                 sys.stderr.write("noise on stderr\n")
         seconds = min(float(job.duration), MAX_SECONDS)
-        for frame in range(1, FRAMES + 1):
-            time.sleep(self.step_delay)
-            on_progress("compose", frame, FRAMES)
+        if self.model.id == musicmodels.MINIMAX:  # only MiniMax-Music3 writes its frames one at a time, in a stage of its own
+            for frame in range(1, FRAMES + 1):
+                time.sleep(self.step_delay)
+                on_progress("compose", frame, FRAMES)
         steps = max(1, min(job.steps, RENDER_STEPS))
         for step in range(1, steps + 1):
             time.sleep(self.step_delay)
             on_progress("render", step, steps)
         on_progress("finish", 0, 1)
         rng = random.Random(melody_seed(job, seed))
-        pcm = render_melody(rng, seconds, lyrics_on=job.lyrics.strip().lower() != "[instrumental]")
+        sings = self.model.lyrics and job.lyrics.strip().lower() not in ("", "[instrumental]")  # a model that cannot sing never plays the second voice
+        pcm = render_melody(rng, seconds, lyrics_on=sings)
         return MusicResult(pcm=pcm, sample_rate=SAMPLE_RATE, channels=2, seconds=seconds)

@@ -16,6 +16,24 @@ __all__ = [
 KINDS = ("image", "music", "speech", "video")  # which model a worker holds (DESIGN.md §26.4, §38.3, §46.6)
 
 
+def _real_music(engine: str) -> Any:
+    """The class of the real pipeline of a music model (DESIGN.md §51): MiniMax-Music3's, or one of the two single-pipeline diffusers models'. Each class has a `probe()`."""
+    from .. import musicmodels
+
+    chosen = musicmodels.info(engine).id
+    if chosen == musicmodels.STABLE_AUDIO:
+        from .real_music_diffusers import RealStableAudioMusic
+
+        return RealStableAudioMusic
+    if chosen == musicmodels.ACE_STEP:
+        from .real_music_diffusers import RealAceStepMusic
+
+        return RealAceStepMusic
+    from .real_music import RealMusicPipeline
+
+    return RealMusicPipeline
+
+
 def probe_pipeline(name: str, kind: str = "image", engine: str = "", engine_config: Any = None) -> dict[str, Any]:
     """Cheap capability check without loading weights. Raises PipelineError. A speech or video worker is asked about one engine (DESIGN.md §38.3, §46.6); a video engine is also given
     what the server says of its environment (`engine_config`, as `Settings.video_engine_config` makes it)."""
@@ -28,14 +46,12 @@ def probe_pipeline(name: str, kind: str = "image", engine: str = "", engine_conf
         from ..speech.registry import probe_engine
 
         return probe_engine(engine)
-    if kind == "music":
+    if kind == "music":  # one music model (DESIGN.md §51): `engine` is its id, empty for the studio's default
         if name == "fake":
             from .fake_music import FakeMusicPipeline
 
-            return FakeMusicPipeline.probe()
-        from .real_music import probe as probe_music
-
-        return probe_music()
+            return FakeMusicPipeline.probe(engine)
+        return _real_music(engine).probe()
     if name == "fake":
         from .fake import FakePipeline
 
@@ -66,11 +82,9 @@ def make_pipeline(name: str, *, model: str, cpu_offload: bool, hub_mode: str, fa
         if name == "fake":
             from .fake_music import FakeMusicPipeline
 
-            return FakeMusicPipeline(step_delay_ms=fake_step_delay_ms)
+            return FakeMusicPipeline(step_delay_ms=fake_step_delay_ms, engine=engine)
         if name == "real":
-            from .real_music import RealMusicPipeline
-
-            return RealMusicPipeline(model, hub_mode=hub_mode)
+            return _real_music(engine)(model, hub_mode=hub_mode)
         raise ValueError(f"Unknown pipeline {name!r}")
     if name == "fake":
         from .fake import FakePipeline

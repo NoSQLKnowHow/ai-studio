@@ -89,9 +89,9 @@ def test_music_settings():
         Settings.from_env({"STUDIO_MUSIC_MAX_SECONDS": "5", "STUDIO_MUSIC_MAX_TRACKS": "9", "STUDIO_MUSIC_MIN_FREE_GB": "-3"})
     message = str(info.value)
     assert "STUDIO_MUSIC_MAX_SECONDS" in message and "STUDIO_MUSIC_MAX_TRACKS" in message and "STUDIO_MUSIC_MIN_FREE_GB" in message
-    assert Settings.from_env({"STUDIO_MUSIC_MAX_SECONDS": "360"}).music_max_seconds == 360  # the model's own limit
+    assert Settings.from_env({"STUDIO_MUSIC_MAX_SECONDS": "600"}).music_max_seconds == 600  # the longest of the three models (ACE-Step 1.5, ten minutes; each model also has its own limit, §51)
     with pytest.raises(ConfigError, match="STUDIO_MUSIC_MAX_SECONDS"):
-        Settings.from_env({"STUDIO_MUSIC_MAX_SECONDS": "361"})
+        Settings.from_env({"STUDIO_MUSIC_MAX_SECONDS": "601"})
 
 
 def test_config_reports_every_problem_at_once():

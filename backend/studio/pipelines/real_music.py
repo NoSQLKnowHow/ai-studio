@@ -160,6 +160,11 @@ def reporting_progress_bars(report: Any) -> Iterator[None]:
 class RealMusicPipeline:
     name = "real"
 
+    @classmethod
+    def probe(cls) -> dict[str, Any]:
+        """The start-up check (the module's `probe`), under the same name the other music pipelines have it (DESIGN.md §51)."""
+        return probe()
+
     def __init__(self, model: str, hub_mode: str = "auto", device: str = "cuda", dtype: str = "bfloat16"):
         self.model = model
         self.hub_mode = hub_mode  # DESIGN.md §26.11

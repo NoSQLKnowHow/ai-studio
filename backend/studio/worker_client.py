@@ -11,6 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from . import musicmodels as music_models
 from .config import Settings
 
 log = logging.getLogger("studio.worker_client")
@@ -30,6 +31,8 @@ def worker_env(settings: Optional[Settings] = None, kind: str = "image", engine:
     paths = [str(BACKEND_ROOT), env.get("PYTHONPATH", "")]
     if kind == "music" and settings is not None and settings.music_libs is not None:
         paths.insert(0, str(settings.music_libs))
+    if kind == "music" and settings is not None:
+        env["STUDIO_MUSIC_ACE_INSTRUMENTAL"] = settings.music_ace_instrumental  # how ACE-Step is told "no singing" (DESIGN.md §51.4); read by its pipeline
     if kind == "speech" and engine and settings is not None and settings.speech_libs is not None:
         paths.insert(0, str(settings.speech_libs / engine))
     env["PYTHONPATH"] = os.pathsep.join(p for p in paths if p)
@@ -60,12 +63,14 @@ class WorkerClient:
             "--pipeline", s.pipeline,
             "--data-dir", str(s.data_dir),
             # a video engine has no model id of its own: its files are found from the engine config below
-            "--model", s.music_model if self.kind == "music" else s.speech_model_for(self.engine) if self.kind == "speech" else "" if self.kind == "video" else s.model,
+            "--model", s.music_repo_for(self.engine) if self.kind == "music" else s.speech_model_for(self.engine) if self.kind == "speech" else "" if self.kind == "video" else s.model,
             "--hub-mode", s.hub_mode,
             "--fake-step-delay-ms", str(s.fake_step_delay_ms),
         ]
         if self.kind == "speech":
             cmd += ["--engine", self.engine, "--variant", self.variant]
+        if self.kind == "music":  # which of the music models (DESIGN.md §51); an empty engine is the studio's default
+            cmd += ["--engine", music_models.info(self.engine or s.music_default).id]
         if self.kind == "video":  # the engine and its quality, and what the server knows of the environment the engine runs in (DESIGN.md §46.6)
             cmd += ["--engine", self.engine, "--variant", self.variant, "--engine-config", json.dumps(s.video_engine_config(), separators=(",", ":"))]
         if s.cpu_offload:
