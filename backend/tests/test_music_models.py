@@ -176,7 +176,10 @@ def test_switching_models_stops_the_other_first_and_the_same_model_reuses_its_wo
     assert first["status"] == "done"
 
 
-def test_an_old_run_without_a_model_in_its_options_is_retried_on_minimax(client):
+def test_an_old_run_without_a_model_in_its_options_is_retried_on_minimax(client_factory):
+    # The server's default is ACE-Step here ON PURPOSE. With MiniMax as the default (the usual setting) "the model that made an old run" and "the default" are the same model, and a rule
+    # that wrongly said "the default" would pass: a person who then changed the default would have their old tracks retried on a model that did not make them.
+    client = client_factory(music_default=ACE)
     run = run_and_wait(client)
     row = client.app.state.db.get_run(run["id"])
     options = json.loads(row["options_json"])
@@ -184,6 +187,35 @@ def test_an_old_run_without_a_model_in_its_options_is_retried_on_minimax(client)
     with client.app.state.db.tx() as c:
         c.execute("UPDATE runs SET options_json=? WHERE id=?", (json.dumps(options), run["id"]))
     assert client.app.state.jobs._kind_of(client.app.state.db.get_run(run["id"])) == f"music:{MINIMAX}:"
+
+
+def _fake_track(model_id: str, seed: int = 7) -> tuple[list[str], object]:
+    """The stand-in pipeline for one model, run once on a fixed job: the stages it reported, in order, and its result."""
+    from studio.pipelines.fake_music import FakeMusicPipeline
+
+    job = MusicJob(run_id="r", mode="music", prompt="slow ambient pads", lyrics="[Instrumental]", duration=30, steps=8, seeds=[seed], model_id=model_id)
+    stages: list[str] = []
+    result = FakeMusicPipeline(step_delay_ms=0, engine=model_id).generate(job, 0, seed, lambda stage, step, total: stages.append(stage))
+    return stages, result
+
+
+def test_only_minimax_has_a_composing_stage_in_the_stand_in_too(client):
+    # The page shows two bars (composing, then rendering) for a model that composes and one for a diffusion model. The stand-in is what the browser tests and every server test see, so it
+    # has to report the stages the way each real model does, or those tests would pass while the real cards showed a bar that never moves.
+    minimax, _ = _fake_track(MINIMAX)
+    assert minimax[0] == "compose" and "compose" in minimax and minimax.index("render") > minimax.index("compose") and minimax[-1] == "finish"
+    for model in (STABLE, ACE):
+        stages, _ = _fake_track(model)
+        assert "compose" not in stages, f"{model} is a diffusion model: it has only rendering steps"
+        assert stages[0] == "render" and stages[-1] == "finish"
+
+
+def test_the_stand_in_makes_a_different_tune_for_each_model_so_a_track_shows_which_made_it(client):
+    # "Try on every model" sends one description and one seed to all three; if the stand-in made the same sound for each, a test could not tell the models' tracks apart (or notice a
+    # track that went to the wrong model).
+    tunes = {model: _fake_track(model)[1].pcm for model in (MINIMAX, STABLE, ACE)}
+    assert len(set(tunes.values())) == 3
+    assert _fake_track(STABLE)[1].pcm == tunes[STABLE], "and the same model, description and seed always make the same tune"
 
 
 def test_loading_a_music_model_names_it_and_unloading_unloads_it(client):

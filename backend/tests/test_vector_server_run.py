@@ -156,7 +156,8 @@ def test_a_vector_run_uses_the_image_worker_and_loads_no_other_model(vclient):
     make_vector(vclient)
     status = vclient.get("/api/status").json()
     assert status["worker"]["pid"] == pid and status["worker"]["model"] == "image"  # the worker the picture run started served the vector run
-    assert not vclient.app.state.jobs._clients["music"].alive()  # and the music model was never started
+    # and no music model was started: a music worker is made per model since 1.31 (key "music:<model>:"), so look at every one there is, and there may be none
+    assert not any(client.alive() for key, client in vclient.app.state.jobs._clients.items() if key.startswith("music"))
 
 
 def test_vector_runs_one_after_another_each_make_their_versions(vclient):

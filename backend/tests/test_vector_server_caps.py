@@ -20,8 +20,9 @@ def settle(client, timeout: float = 15.0) -> None:
     """Wait for the start-up checks of both pipelines to finish (they run in the background), so that a test can change what they found."""
     jobs = client.app.state.jobs
     deadline = time.monotonic() + timeout
-    while jobs._probe.get("state") not in ("done", "failed") or jobs._music_probe.get("state") not in ("done", "failed"):
-        assert time.monotonic() < deadline, (jobs._probe, jobs._music_probe)
+    # (the music tab has one start-up check PER MODEL since 1.31, DESIGN.md 51.3: wait for all of them)
+    while jobs._probe.get("state") not in ("done", "failed") or any(p.get("state") not in ("done", "failed") for p in jobs._music_probes.values()):
+        assert time.monotonic() < deadline, (jobs._probe, jobs._music_probes)
         time.sleep(0.02)
 
 
@@ -132,7 +133,7 @@ def test_vector_comes_last_among_the_modes_and_the_others_are_as_they_were(clien
     settle(client)
     jobs = client.app.state.jobs
     assert jobs.modes() == ["generate", "edit", "music", "vector"]
-    jobs._music_probe = {"state": "failed"}
+    jobs._music_probes = {model_id: {"state": "failed"} for model_id in jobs._music_probes}  # every music model failing its check takes the tab away, and only that tab
     assert jobs.modes() == ["generate", "edit", "vector"]  # each tab depends on its own half only
 
 

@@ -91,7 +91,7 @@ def test_an_engine_that_failed_its_check_is_unavailable_with_its_own_reason(clie
 
 def test_the_status_never_reports_a_probe_client_as_a_worker(client):
     wait_for_engines(client)
-    assert alive(client) == [] and sorted(client.app.state.jobs._clients) == ["image", "music"]  # checking an engine leaves no client behind
+    assert alive(client) == [] and sorted(client.app.state.jobs._clients) == ["image"]  # checking an engine leaves no client behind (and since 1.31 the music clients, one per model, are made when first used, so none is there before)
 
 
 # ---------------------------------------------------------------- Load and Unload (criterion 292)
