@@ -15,6 +15,16 @@ const memoryStore = (initial: Record<string, string> = {}): KeyValueStore & { da
 };
 
 const form = (over: Partial<MusicForm> = {}): MusicForm => ({ ...defaultMusicForm(CAPS), ...over });
+
+/** The capabilities of a server whose limits for the DEFAULT model are these: `limits.music` and the models' own agree, as they do from a real server (one set to 120 seconds makes every model's longest
+ *  at most 120). The older tests below change the server's limits and expect the form to follow them. */
+function serverWith(duration: { min: number; max: number; default: number }, steps?: { min: number; max: number; default: number }, tracks?: { min: number; max: number }): Capabilities {
+  const models = CAPS.music.models.map((m) => ({
+    ...m, duration: { min: duration.min, max: Math.min(m.duration.max, duration.max), default: Math.min(duration.default, duration.max) },
+    ...(steps && m.id === CAPS.music.default ? { steps } : {}),
+  }));
+  return { ...CAPS, limits: { ...CAPS.limits, music: { ...CAPS.limits.music, duration, ...(steps ? { steps } : {}), ...(tracks ? { tracks } : {}) } }, music: { ...CAPS.music, models } };
+}
 const withFields = (fields: Partial<Record<string, string>>, over: Partial<MusicForm> = {}): MusicForm =>
   form({ fields: { ...emptyFields(), ...fields }, ...over });
 
@@ -137,7 +147,7 @@ describe("what stops a form from being sent", () => {
   });
 
   it("the server's maximum length is the one that counts (a server set to 120 s refuses 180)", () => {
-    const small: Capabilities = { ...CAPS, limits: { ...CAPS.limits, music: { ...CAPS.limits.music, duration: { min: 10, max: 120, default: 60 } } } };
+    const small = serverWith({ min: 10, max: 120, default: 60 });
     expect(musicProblem({ ...ok, duration: 180 }, small)).toMatch(/from 10 to 120/);
   });
 });
@@ -190,7 +200,7 @@ describe("the saved form", () => {
   });
 
   it("limits that shrank since it was saved are applied: a saved 280 s with a server now set to 120 s is reset", () => {
-    const small: Capabilities = { ...CAPS, limits: { ...CAPS.limits, music: { ...CAPS.limits.music, duration: { min: 10, max: 120, default: 60 } } } };
+    const small = serverWith({ min: 10, max: 120, default: 60 });
     expect(sanitizeMusicForm({ duration: 280 }, small).form.duration).toBe(60);
   });
 
@@ -199,7 +209,7 @@ describe("the saved form", () => {
   });
 
   it("the defaults come from the server: its default length, and its smallest number of versions", () => {
-    const odd: Capabilities = { ...CAPS, limits: { ...CAPS.limits, music: { ...CAPS.limits.music, duration: { min: 10, max: 300, default: 90 }, steps: { min: 10, max: 60, default: 20 } } } };
+    const odd = serverWith({ min: 10, max: 300, default: 90 }, { min: 10, max: 60, default: 20 });
     const d = defaultMusicForm(odd);
     expect([d.duration, d.steps, d.tracks, d.seedLocked, d.lyricsOn, d.edited]).toEqual([90, 20, 1, false, false, false]);
   });
@@ -208,37 +218,37 @@ describe("the saved form", () => {
 // ---------------------------------------------------------------- the request
 describe("the request", () => {
   it("an instrumental track sends no lyrics at all, and a random seed", () => {
-    const body = buildMusicRequest(withFields({ genre: "jazz", mood: "calm" }, { duration: 30, tracks: 2 }));
+    const body = buildMusicRequest(withFields({ genre: "jazz", mood: "calm" }, { duration: 30, tracks: 2 }), CAPS);
     expect(body).toEqual({
       mode: "music",
       prompt: buildDescription({ genre: "jazz", mood: "calm" }, true),
-      options: { duration: 30, tracks: 2, steps: 30, seed: null, fields: { genre: "jazz", mood: "calm" } },
+      options: { music_model: "minimax-music3", duration: 30, tracks: 2, steps: 30, seed: null, fields: { genre: "jazz", mood: "calm" } },
     });
     expect("lyrics" in body).toBe(false);
   });
 
   it("with lyrics: the lyrics as written (trimmed), the voice among the fields, and a locked seed", () => {
-    const body = buildMusicRequest(withFields({ genre: "folk", voice: "warm", bpm: "  " }, { lyricsOn: true, lyrics: "\n[Verse]\nla la\n", seedLocked: true, seed: 99 }));
+    const body = buildMusicRequest(withFields({ genre: "folk", voice: "warm", bpm: "  " }, { lyricsOn: true, lyrics: "\n[Verse]\nla la\n", seedLocked: true, seed: 99 }), CAPS);
     expect(body.lyrics).toBe("[Verse]\nla la");
     expect(body.options.seed).toBe(99);
     expect(body.options.fields).toEqual({ genre: "folk", voice: "warm" }); // empty ones are left out
   });
 
   it("the voice is not sent for an instrumental track, even if the box once had text", () => {
-    expect(buildMusicRequest(withFields({ genre: "folk", voice: "warm" })).options.fields).toEqual({ genre: "folk" });
+    expect(buildMusicRequest(withFields({ genre: "folk", voice: "warm" }), CAPS).options.fields).toEqual({ genre: "folk" });
   });
 
   it("a hand-written description is sent as it is, trimmed", () => {
-    expect(buildMusicRequest(withFields({ genre: "folk" }, { edited: true, text: "  my text\n" })).prompt).toBe("my text");
+    expect(buildMusicRequest(withFields({ genre: "folk" }, { edited: true, text: "  my text\n" }), CAPS).prompt).toBe("my text");
   });
 
   it("an unlocked seed is null whatever the box says", () => {
-    expect(buildMusicRequest(withFields({ genre: "x" }, { seed: 5, seedLocked: false })).options.seed).toBeNull();
+    expect(buildMusicRequest(withFields({ genre: "x" }, { seed: 5, seedLocked: false }), CAPS).options.seed).toBeNull();
   });
 
   it("retry sends the same thing again, the same seed included", () => {
     const run = makeMusicRun({ prompt: "P", lyrics: "[Verse]\nla", options: { duration: 45, steps: 20, seed: 321, seed_was_random: true, tracks: 3, instrumental: false, fields: { genre: "pop" } } });
-    expect(musicRetryRequest(run)).toEqual({ mode: "music", prompt: "P", lyrics: "[Verse]\nla", options: { duration: 45, tracks: 3, steps: 20, seed: 321, fields: { genre: "pop" } } });
+    expect(musicRetryRequest(run)).toEqual({ mode: "music", prompt: "P", lyrics: "[Verse]\nla", options: { music_model: "minimax-music3", duration: 45, tracks: 3, steps: 20, seed: 321, fields: { genre: "pop" } } });
     const instrumental = makeMusicRun({ lyrics: null });
     expect("lyrics" in musicRetryRequest(instrumental)).toBe(false);
   });
@@ -282,7 +292,7 @@ describe("Reuse", () => {
   });
 
   it("settings that today's limits no longer allow are clamped to their defaults instead of failing", () => {
-    const small: Capabilities = { ...CAPS, limits: { ...CAPS.limits, music: { ...CAPS.limits.music, duration: { min: 10, max: 120, default: 60 }, tracks: { min: 1, max: 2 } } } };
+    const small = serverWith({ min: 10, max: 120, default: 60 }, undefined, { min: 1, max: 2 });
     const run = makeMusicRun({ options: { duration: 280, steps: 30, seed: 3, seed_was_random: false, tracks: 4, instrumental: true, fields: { genre: "x" } } });
     const reused = musicFormFromRun(run, small, current);
     expect([reused.duration, reused.tracks]).toEqual([60, 1]);
@@ -352,8 +362,8 @@ describe("lengths in words and on a clock", () => {
     expect(musicSeedText(one)).toBe("seed 7");
     const three = makeMusicRun({ options: { ...one.options, tracks: 3, seed: 10 } });
     expect(musicSeedText(three)).toBe("seeds 10–12");
-    expect(musicMeta(one, null)).toEqual(["up to 1 min", "30 steps", "seed 7"]);
-    expect(musicMeta(three, "4m 05s")).toEqual(["up to 1 min", "3 versions", "30 steps", "seeds 10–12", "4m 05s"]);
+    expect(musicMeta(one, null)).toEqual(["MiniMax-Music3", "up to 1 min", "30 steps", "seed 7"]);
+    expect(musicMeta(three, "4m 05s")).toEqual(["MiniMax-Music3", "up to 1 min", "3 versions", "30 steps", "seeds 10–12", "4m 05s"]);
   });
   it("a card's title is the genre, else the mood or instruments, else the start of the description", () => {
     const base = makeMusicRun();

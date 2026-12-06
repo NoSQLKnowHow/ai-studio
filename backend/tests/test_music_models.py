@@ -204,6 +204,7 @@ def test_the_capabilities_tell_the_page_each_models_abilities_and_limits(client)
     assert list(by_id) == [MINIMAX, STABLE, ACE]
     stable = by_id[STABLE]
     assert (stable["name"], stable["lyrics"], stable["exact_length"], stable["gated"], stable["description"]) == ("Stable Audio 3.0", False, True, True, "plain")
+    assert [by_id[model]["compose"] for model in (MINIMAX, STABLE, ACE)] == [True, False, False], "only MiniMax-Music3 has a composing stage before its rendering"
     assert stable["duration"] == {"min": 10, "max": 300, "default": 60} and stable["steps"] == {"min": 4, "max": 32, "default": 8}
     assert stable["url"].startswith("https://huggingface.co/") and "HF_TOKEN" in stable["licence"] and stable["model"] == "fake-stable-audio-3"
     assert by_id[MINIMAX]["description"] == "structured" and by_id[MINIMAX]["lyrics"] is True and by_id[MINIMAX]["exact_length"] is False

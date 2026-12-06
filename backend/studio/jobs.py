@@ -328,7 +328,7 @@ class JobManager:
             error = probe.get("error") or {}
             longest = music_models.max_seconds_for(model, self.settings.music_max_seconds)
             out.append({
-                "id": model.id, "name": model.name, "url": model.url, "licence": model.licence, "gated": model.gated, "lyrics": model.lyrics, "exact_length": model.exact_length,
+                "id": model.id, "name": model.name, "url": model.url, "licence": model.licence, "gated": model.gated, "lyrics": model.lyrics, "exact_length": model.exact_length, "compose": model.compose,
                 "description": model.description, "model": self.model_id_for(self._music_key(model.id)),
                 "duration": {"min": P.MUSIC_DURATION_MIN, "max": longest, "default": min(P.MUSIC_DEFAULT_SECONDS, longest)},
                 "steps": {"min": model.steps[0], "max": model.steps[1], "default": model.steps[2]},

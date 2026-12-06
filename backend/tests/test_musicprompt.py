@@ -4,13 +4,26 @@ from __future__ import annotations
 
 import pytest
 
-from studio.musicprompt import GOLDEN, INSTRUMENTAL_LYRICS, build_description, key_sentence
+from studio.musicprompt import GOLDEN, GOLDEN_PLAIN, INSTRUMENTAL_LYRICS, build_description, build_plain_description, key_sentence
 from studio import presets as P
 
 
 @pytest.mark.parametrize("fields,instrumental,expected", GOLDEN)
 def test_the_description_is_built_the_same_way_on_both_sides(fields, instrumental, expected):
     assert build_description(fields, instrumental) == expected
+
+
+@pytest.mark.parametrize("fields,instrumental,expected", GOLDEN_PLAIN)
+def test_the_plain_description_is_built_the_same_way_on_both_sides(fields, instrumental, expected):
+    """The style of Stable Audio 3.0's and ACE-Step 1.5's cards (DESIGN.md §51.2); the same cases are in frontend/src/music.test.ts."""
+    assert build_plain_description(fields, instrumental) == expected
+
+
+def test_the_plain_description_never_names_what_must_not_be_there():
+    """"no vocals" in a description names the thing it asks to leave out, which can bring it; the instrumental is said as what it is."""
+    for fields, instrumental, _ in GOLDEN_PLAIN:
+        text = build_plain_description(fields, instrumental).lower()
+        assert instrumental is False or ("no vocals" not in text and "without" not in text and "singing" not in text and "vocal" not in text)
 
 
 @pytest.mark.parametrize("key,expected", [

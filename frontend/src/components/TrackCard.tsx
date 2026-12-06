@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { binNote, duration, expiryText, keepLockedTitle, timeAgo, canceledText, workingNote, type ViewScope } from "../format";
-import { musicMeta, musicPhases, musicProgressText, musicTitle, trackLabel } from "../music";
-import type { MusicRun, TrackInfo, WorkerState, WorkerStatus } from "../types";
+import { COMPOSING_MODELS, MINIMAX_ID, musicMeta, musicPhases, musicProgressText, musicTitle, trackLabel } from "../music";
+import type { Capabilities, MusicRun, TrackInfo, WorkerState, WorkerStatus } from "../types";
 import { RunFrom } from "../promptLinks";
 import { RunAnnotations } from "./RunAnnotations";
 import { CopyIcon, DownloadIcon, FolderIcon, NoteIcon, PinIcon, RestoreIcon, ReuseIcon, StopIcon, TrashIcon } from "./icons";
@@ -11,6 +11,7 @@ import { LoadProgressView } from "./LoadProgress";
 
 interface Props {
   run: MusicRun;
+  caps?: Capabilities | null; // which model made it and whether it makes exactly the length asked (DESIGN.md §51), for the card's words
   now: number;
   workerState: WorkerState | null;
   worker?: WorkerStatus | null; // what the worker is loading and how far it has got (DESIGN.md §39), for the run that waits for it
@@ -63,7 +64,7 @@ function MusicProgress({ run, workerState, worker }: { run: MusicRun; workerStat
   return (
     <div className="progress" role="status">
       <div className="phases">
-        {musicPhases(p).map((phase) => (
+        {musicPhases(p, COMPOSING_MODELS.has(run.options.music_model ?? MINIMAX_ID)).map((phase) => (
           <div key={phase.key} className="phase" data-phase={phase.key}>
             <span className="phase-label">{phase.label}</span>
             <div className="progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100}
@@ -78,7 +79,7 @@ function MusicProgress({ run, workerState, worker }: { run: MusicRun; workerStat
   );
 }
 
-export function TrackCard({ run, now, workerState, worker, transient, viewScope, projects, onRestore, onReuse, onRetry, onCancel, onToggleKeep, onDelete, onDeleteTrack, onCopy }: Props) {
+export function TrackCard({ run, caps = null, now, workerState, worker, transient, viewScope, projects, onRestore, onReuse, onRetry, onCancel, onToggleKeep, onDelete, onDeleteTrack, onCopy }: Props) {
   const [expanded, setExpanded] = useState(false);
   const long = run.prompt.length > 240;
   const label = statusLabel(run);
@@ -123,7 +124,7 @@ export function TrackCard({ run, now, workerState, worker, transient, viewScope,
             <pre>{run.lyrics}</pre>
           </details>
         )}
-        <p className="run-meta">{musicMeta(run, took).join(" · ")}</p>
+        <p className="run-meta">{musicMeta(run, took, caps).join(" · ")}</p>
         <RunFrom run={run} />
         <RunAnnotations run={run} />
 

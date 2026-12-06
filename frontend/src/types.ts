@@ -251,6 +251,7 @@ export interface TrackInfo {
 
 /** What a music run used (DESIGN.md §26.5). `fields` is what the page's boxes said, kept for Reuse. */
 export interface MusicOptionsSnapshot {
+  music_model?: string; // which of the music models made it (DESIGN.md §51); a run from before 1.31 has none: MiniMax-Music3 made it
   duration: number;
   steps: number;
   seed: number;
@@ -666,13 +667,35 @@ export interface MusicLimits {
   field_chars: number;
 }
 
-/** Whether the music model can run here, and if not, why (the Music tab explains it). */
+/** One music model: who it is, what it can do (so the Music tab shows only the boxes it takes), its own limits, and whether it can run here (DESIGN.md §51.3). */
+export interface MusicModelInfo {
+  id: string;
+  name: string;
+  url: string; // its page, for the licence
+  licence: string; // one sentence to read before sharing what it makes
+  gated: boolean; // its files need a Hugging Face login and acceptance of its terms
+  lyrics: boolean; // can sing words; false = instrumental only
+  exact_length: boolean; // the track is as long as asked; false = the length is only an upper bound
+  compose: boolean; // makes a track in two stages (composing, then rendering); false = rendering steps only
+  description: "structured" | "plain"; // how its description is written
+  model: string; // the repository or folder it loads from
+  duration: Range & { default: number };
+  steps: Range & { default: number };
+  available: boolean;
+  state: string | null;
+  reason: string | null;
+  hint: string | null;
+}
+
+/** Whether music can be made here (at least one model can), and each model's own words; if none can, why (the Music tab explains it). */
 export interface MusicAvailability {
   available: boolean;
   state: string | null;
   reason: string | null;
   hint: string | null;
-  model: string;
+  model: string; // the default model's repository
+  default: string; // the id of the model the tab starts on
+  models: MusicModelInfo[];
 }
 
 /** The preset buttons of the Size control: a machine's bed (§31.12.8). */
@@ -838,6 +861,7 @@ export interface CreateMusicBody {
   prompt: string; // the finished description
   lyrics?: string;
   options: {
+    music_model?: string; // the model's id; absent = the server's default
     duration: number;
     tracks: number;
     steps: number;

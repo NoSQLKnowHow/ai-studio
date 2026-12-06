@@ -8,7 +8,7 @@ import speechContract from "../../backend/tests/speech_contract.json";
 import videoContract from "../../backend/tests/video_contract.json";
 import type { PartDetail, Prepared, SpeechCaps, SpeechLimits } from "./speechTypes";
 import type {
-  BinnedImage, BinnedTrack, BinnedVectorItem, Capabilities, ImageInfo, ImageRun, MusicRun, SpeechRun, Status, TrackInfo, VectorItem, VectorLimits, VectorRun, VideoCaps, VideoInfo,
+  BinnedImage, BinnedTrack, BinnedVectorItem, Capabilities, ImageInfo, ImageRun, MusicModelInfo, MusicRun, SpeechRun, Status, TrackInfo, VectorItem, VectorLimits, VectorRun, VideoCaps, VideoInfo,
   VideoLimits, VideoRun,
 } from "./types";
 
@@ -25,6 +25,21 @@ export const VIDEO_CONTRACT = structuredClone(videoContract);
 
 /** The capabilities as GET /api/capabilities answers them. Its `defaults` are the server's: 16:9, 2752×1536 since 1.16 (DESIGN.md §34).
  *  The page has no default of its own, so a test that needs a particular shape names it (`aspect: "1:1"`) and does not rely on this one. */
+/** The three music models as the server describes them in its capabilities (DESIGN.md §51.3, with STUDIO_MUSIC_MAX_SECONDS at its default 300): what each can do and its own limits. */
+export function musicModels(): MusicModelInfo[] {
+  const ready = { available: true, state: "done", reason: null, hint: null };
+  return [
+    { id: "minimax-music3", name: "MiniMax-Music3", url: "https://huggingface.co/MiniMaxAI/MiniMax-Music3", gated: false, lyrics: true, exact_length: false, compose: true, description: "structured",
+      licence: "MiniMax-Music3 Community License: say that music made with it is machine-generated when you share it publicly.", model: "fake-music",
+      duration: { min: 10, max: 300, default: 60 }, steps: { min: 10, max: 60, default: 30 }, ...ready },
+    { id: "stable-audio-3", name: "Stable Audio 3.0", url: "https://huggingface.co/stabilityai/stable-audio-3-medium", gated: true, lyrics: false, exact_length: true, compose: false, description: "plain",
+      licence: "Stability AI Community License: you own what it makes; a business with over US$1 million a year in revenue needs a licence from Stability. The files are gated: accept the terms on Hugging Face and give the studio your HF_TOKEN.",
+      model: "fake-stable-audio-3", duration: { min: 10, max: 300, default: 60 }, steps: { min: 4, max: 32, default: 8 }, ...ready },
+    { id: "ace-step", name: "ACE-Step 1.5", url: "https://huggingface.co/ACE-Step/acestep-v15-xl-turbo-diffusers", gated: false, lyrics: true, exact_length: true, compose: false, description: "plain",
+      licence: "MIT: use what it makes as you like.", model: "fake-ace-step", duration: { min: 10, max: 300, default: 60 }, steps: { min: 4, max: 60, default: 8 }, ...ready },
+  ];
+}
+
 export const CAPS: Capabilities = {
   pipeline: "fake",
   model: "fake-pipeline",
@@ -68,7 +83,7 @@ export const CAPS: Capabilities = {
     video: structuredClone(videoContract.limits_video) as unknown as VideoLimits, // the contract's own limits (the test engine's table and sizes, not the Spark's)
     annotations: { tags_max: 12, tag_chars: 30, notes_chars: 2000, search_chars: 200, search_words: 10 },
   },
-  music: { available: true, state: "done", reason: null, hint: null, model: "fake-music" },
+  music: { available: true, state: "done", reason: null, hint: null, model: "fake-music", default: "minimax-music3", models: musicModels() },
   vector: structuredClone(contract.capabilities.vector), // available: the libraries import and the image pipeline can generate
   builder: { available: true, configured: true, reachable: true, model: "fake-builder", vision: true },
   annotations: { search: "words", suggest: { available: true, reason: null } }, // DESIGN.md §45.7

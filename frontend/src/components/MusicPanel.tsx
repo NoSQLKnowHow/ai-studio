@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ApiError, api } from "../api";
 import {
-  MUSIC_MODEL_NAME, MUSIC_MODEL_URL, SECTION_TAGS, buildMusicRequest, chipsFor, descriptionOf, durationText, hasDescription,
-  insertTag, loadMusicForm, musicFormFromRun, musicModelNote, musicProblem, musicRetryRequest, saveMusicForm, type FieldName, type MusicForm,
+  MUSIC_MODEL_NAME, MUSIC_MODEL_URL, SECTION_TAGS, buildMusicRequest, chipsFor, compareRequests, descriptionOf, durationText, effectiveForm, hasDescription,
+  insertTag, limitsOf, loadMusicForm, modelFacts, modelOf, musicFormFromRun, musicModelNote, musicModels, musicProblem, musicRetryRequest, randomSeed, saveMusicForm, usableModels,
+  withModel, type FieldName, type MusicForm,
 } from "../music";
 import { usedText } from "../builder";
 import type { KeyValueStore } from "../options";
@@ -134,11 +135,16 @@ export function MusicPanel({ hidden, caps, status, store, runs, runsReady, filte
     push(skipped.length ? "info" : "success", usedText(applied, "description") + skippedText(skipped), { label: "Undo", run: () => { setForm(before); setProblem(null); } });
   }, [fill?.seq]);
 
-  const description = descriptionOf(form);
-  const ready = hasDescription(form);
-  const chips = chipsFor(limits.duration);
+  const model = modelOf(caps, form.model);  // the model the form is for (DESIGN.md §51): its own boxes and limits below
+  const choices = musicModels(caps);
+  const sings = !model || model.lyrics;
+  const sent = effectiveForm(form, caps);  // what will be sent: no lyrics for a model that cannot sing
+  const own = limitsOf(caps, form.model);
+  const description = descriptionOf(sent, model?.description);
+  const ready = hasDescription(sent);
+  const chips = chipsFor(own.duration);
   const worker = status?.worker ?? null;
-  const note = worker ? musicModelNote(worker) : null;
+  const note = worker ? musicModelNote(worker, model) : null;
   const seedHint = form.seedLocked ? "The same description, lyrics, length and seed make the same track." : "A new random seed for every run. Lock it to repeat a track.";
 
   const submit = async () => {
@@ -151,11 +157,46 @@ export function MusicPanel({ hidden, caps, status, store, runs, runsReady, filte
     setSubmitting(true);
     setProblem(null);
     try {
-      onRun(await api.createMusicRun(buildMusicRequest(form)));
+      onRun(await api.createMusicRun(buildMusicRequest(form, caps)));
     } catch (error) {
       const err = error as ApiError;
       if (err.status === 422) setProblem(err.message);
       else push("error", err.status === 429 ? err.message : `Couldn't start the run: ${err.message}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Try on every model (DESIGN.md §51.6): the same words, length and seed on each model that can run here, so that what each makes can be compared by ear. They run one after another (only one
+  // model is in memory at a time), each with its own steps and its description in its own style.
+  const compare = async () => {
+    const usable = usableModels(caps);
+    if (submitting || !ready || usable.length < 2) return;
+    const wrong = musicProblem(withModel(form, caps, usable[0].id), caps);
+    if (wrong) {
+      setProblem(wrong);
+      return;
+    }
+    const { requests, left_out } = compareRequests(form, caps, form.seedLocked ? form.seed : randomSeed(caps));
+    if (requests.length === 0) {
+      setProblem(left_out.map((item) => item.why).join(" "));
+      return;
+    }
+    setSubmitting(true);
+    setProblem(null);
+    let started = 0;
+    try {
+      for (const { body } of requests) {
+        onRun(await api.createMusicRun(body));
+        started += 1;
+      }
+      const names = requests.map((item) => item.model.name).join(", ");
+      push("info", `Started ${started} tracks to compare: ${names}. They are made one after another, and each model loads in turn.${left_out.length ? ` Left out: ${left_out.map((item) => item.why).join(" ")}` : ""}`);
+    } catch (error) {
+      const err = error as ApiError;
+      if (err.status === 422) setProblem(err.message);
+      else push("error", err.status === 429 ? err.message : `Couldn't start the runs: ${err.message}`);
+      if (started) push("info", `${started} of ${requests.length} were started before that.`);
     } finally {
       setSubmitting(false);
     }
@@ -222,8 +263,24 @@ export function MusicPanel({ hidden, caps, status, store, runs, runsReady, filte
           }}>
           <div className="music-title">
             <h2><NoteIcon /> New music</h2>
-            <p className="hint">Describe it with the boxes. {MUSIC_MODEL_NAME} reads the description shown below them, exactly as written.</p>
+            <p className="hint">Describe it with the boxes. {model?.name ?? MUSIC_MODEL_NAME} reads the description shown below them, exactly as written.</p>
           </div>
+
+          {choices.length > 1 && model && (
+            <div className="field music-models" data-testid="music-models">
+              <span className="field-label" id={idOf("model")}>Music model</span>
+              <div className="segmented music-model-choice" role="radiogroup" aria-labelledby={idOf("model")}>
+                {choices.map((choice) => (
+                  <button key={choice.id} type="button" role="radio" aria-checked={model.id === choice.id} data-model={choice.id} disabled={!choice.available && model.id !== choice.id}
+                    title={choice.available ? modelFacts(choice) : `${choice.name} can't run on this server${choice.reason ? `: ${choice.reason}` : "."}`}
+                    onClick={() => { setForm((current) => withModel(current, caps, choice.id)); setProblem(null); }}>
+                    {choice.name}
+                  </button>
+                ))}
+              </div>
+              <p className="field-hint" data-testid="music-model-about" aria-live="polite">{modelFacts(model)}</p>
+            </div>
+          )}
 
           <div className="music-grid">
             {(["genre", "mood", "bpm", "key"] as const).map((name, i) => (
@@ -243,14 +300,24 @@ export function MusicPanel({ hidden, caps, status, store, runs, runsReady, filte
           </div>
 
           <div className="music-lyrics">
-            <label className="choice">
-              <input type="checkbox" role="switch" checked={form.lyricsOn} onChange={(e) => update({ lyricsOn: e.target.checked })} />
-              Add lyrics
-            </label>
-            <p className="field-hint" id={idOf("lyrics-note")}>
-              {form.lyricsOn ? "The track will have vocals." : "Without lyrics the track is instrumental: the studio sends the [Instrumental] tag and says “no vocals” in the description."}
-            </p>
-            {form.lyricsOn && (
+            {sings ? (
+              <>
+                <label className="choice">
+                  <input type="checkbox" role="switch" checked={form.lyricsOn} onChange={(e) => update({ lyricsOn: e.target.checked })} />
+                  Add lyrics
+                </label>
+                <p className="field-hint" id={idOf("lyrics-note")}>
+                  {form.lyricsOn
+                    ? "The track will have vocals."
+                    : model?.description === "plain"
+                      ? "Without lyrics the track is instrumental: the studio says “instrumental” in the description and sends the [Instrumental] tag."
+                      : "Without lyrics the track is instrumental: the studio sends the [Instrumental] tag and says “no vocals” in the description."}
+                </p>
+              </>
+            ) : (
+              <p className="field-hint" id={idOf("lyrics-note")} data-note="instrumental-only">{model?.name} makes instrumental music only, so there are no lyrics to add. Choose another model for a song.</p>
+            )}
+            {sings && form.lyricsOn && (
               <>
                 <TextField id={idOf("voice")} label={LABELS.voice.label} placeholder={LABELS.voice.placeholder} maxLength={limits.field_chars}
                   value={form.fields.voice} onChange={(v) => setField("voice", v)} />
@@ -304,8 +371,8 @@ export function MusicPanel({ hidden, caps, status, store, runs, runsReady, filte
                   </button>
                 ))}
               </div>
-              <NumberField label="Seconds" value={form.duration} min={limits.duration.min} max={limits.duration.max}
-                hint={`${durationText(form.duration)}. The model may end a piece sooner. Making music takes much longer than playing it: try 15 s first.`}
+              <NumberField label="Seconds" value={form.duration} min={own.duration.min} max={own.duration.max}
+                hint={`${durationText(form.duration)}. ${model?.exact_length ? "This model makes exactly this length." : "The model may end a piece sooner."} Making music takes much longer than playing it: try 15 s first.`}
                 onChange={(duration) => update({ duration })} />
             </div>
             <div className="field">
@@ -322,8 +389,8 @@ export function MusicPanel({ hidden, caps, status, store, runs, runsReady, filte
           <details className="music-advanced">
             <summary>Advanced{form.seedLocked ? ` · seed locked to ${form.seed}` : ""}</summary>
             <div className="music-advanced-body">
-              <NumberField label="Rendering steps" value={form.steps} min={limits.steps.min} max={limits.steps.max}
-                hint={`More steps can sound cleaner and take longer. Default ${limits.steps.default}.`} onChange={(steps) => update({ steps })} />
+              <NumberField label="Rendering steps" value={form.steps} min={own.steps.min} max={own.steps.max}
+                hint={`More steps can sound cleaner and take longer. Default ${own.steps.default}${model ? ` for ${model.name}` : ""}.`} onChange={(steps) => update({ steps })} />
               <div className="field">
                 <label className="choice">
                   <input type="checkbox" checked={form.seedLocked} onChange={(e) => update({ seedLocked: e.target.checked })} />
@@ -338,7 +405,13 @@ export function MusicPanel({ hidden, caps, status, store, runs, runsReady, filte
           <div className="prompt-row">
             <p className="prompt-help">Ctrl + Enter (⌘ + Enter on a Mac) makes the music.</p>
             <div className="prompt-row-end">
-              <button type="button" className="button primary" onClick={() => void submit()} disabled={!ready || submitting}>
+              {usableModels(caps).length > 1 && (
+                <button type="button" className="button" data-action="compare" onClick={() => void compare()} disabled={!ready || submitting}
+                  title="Make the same description, length and seed on every model that can run here, one after another, to compare what each makes">
+                  Try on every model
+                </button>
+              )}
+              <button type="button" className="button primary" onClick={() => void submit()} disabled={!ready || submitting || (!!model && !model.available)}>
                 <NoteIcon />
                 {submitting ? "Sending…" : "Make music"}
               </button>
@@ -346,9 +419,9 @@ export function MusicPanel({ hidden, caps, status, store, runs, runsReady, filte
           </div>
           {problem && <p className="form-error" role="alert">{problem}</p>}
           {note && <p className="music-note" role="status">{note}</p>}
-          <p className="music-licence">
-            Made with <a href={MUSIC_MODEL_URL} target="_blank" rel="noreferrer noopener">{MUSIC_MODEL_NAME}</a>. Its licence asks you to say
-            the music is machine-generated when you share it publicly. Every WAV you download says so in its file information.
+          <p className="music-licence" data-testid="music-licence">
+            Made with <a href={model?.url ?? MUSIC_MODEL_URL} target="_blank" rel="noreferrer noopener">{model?.name ?? MUSIC_MODEL_NAME}</a>.{" "}
+            {model ? model.licence : "Its licence asks you to say the music is machine-generated when you share it publicly."} Every WAV you download says in its file information that it is machine-generated.
           </p>
         </section>
       </>
@@ -372,7 +445,7 @@ export function MusicPanel({ hidden, caps, status, store, runs, runsReady, filte
             deletedView && run.deleted_at === null ? (
               <BinnedItemsCard key={run.id} run={run} now={now} projectName={projectOf(run, projects.projects)?.name ?? null} handlers={binned} />
             ) : (
-              <TrackCard key={run.id} run={run} now={now} workerState={status?.worker.state ?? null} worker={status?.worker ?? null} transient={isTransient(run)} viewScope={viewScope} projects={projects}
+              <TrackCard key={run.id} run={run} caps={caps} now={now} workerState={status?.worker.state ?? null} worker={status?.worker ?? null} transient={isTransient(run)} viewScope={viewScope} projects={projects}
                 onReuse={() => reuse(run)} onRetry={() => void retry(run)} onCancel={() => onCancel(run)}
                 onToggleKeep={() => onToggleKeep(run)} onRestore={() => onRestore(run)} onDelete={() => onDelete(run)}
                 onDeleteTrack={(track, position, of) => onDeleteTrack(run, track, position, of)} onCopy={() => onCopy(run)} />

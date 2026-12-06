@@ -141,7 +141,7 @@ export function usePromptUse(deps: Deps) {
         const { form } = fillMusic(loadMusicForm(caps, store).form, using.draft, caps);
         const problem = musicProblem(form, caps);
         if (problem) return push("error", `Check the Music fields: ${problem}`);
-        upsert(await api.createMusicRun({ ...buildMusicRequest(form), ...(ref ? { prompt_ref: ref } : {}) }));
+        upsert(await api.createMusicRun({ ...buildMusicRequest(form, caps), ...(ref ? { prompt_ref: ref } : {}) }));
         showTab("music");
         push("info", `Queued a run${label}. Your Music fields are unchanged.`);
       }

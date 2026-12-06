@@ -29,6 +29,7 @@ class MusicModel:
     default_repo: str  # the Hugging Face id the studio loads unless a setting says another
     lyrics: bool  # can sing words; False = instrumental only (a request with lyrics is refused, in words)
     exact_length: bool  # the track is as long as asked; False = the length asked is an upper bound and the model may stop sooner
+    compose: bool  # makes a track in two stages, composing (a language model writes the frames) and rendering; False = rendering steps only (a diffusion model)
     max_seconds: int  # the longest the model can make (a setting may allow less)
     steps: tuple[int, int, int]  # the fewest, the most, and the usual number of steps
     description: str  # how its description is written on the page: STRUCTURED or PLAIN
@@ -40,19 +41,19 @@ class MusicModel:
 MODELS: tuple[MusicModel, ...] = (
     MusicModel(
         id=MINIMAX, name="MiniMax-Music3", url="https://huggingface.co/MiniMaxAI/MiniMax-Music3", default_repo="MiniMaxAI/MiniMax-Music3",
-        lyrics=True, exact_length=False, max_seconds=360, steps=(10, 60, 30), description=STRUCTURED, gated=False,
+        lyrics=True, exact_length=False, compose=True, max_seconds=360, steps=(10, 60, 30), description=STRUCTURED, gated=False,
         licence="MiniMax-Music3 Community License: say that music made with it is machine-generated when you share it publicly.", fake_id="fake-music",
     ),
     MusicModel(
         id=STABLE_AUDIO, name="Stable Audio 3.0", url="https://huggingface.co/stabilityai/stable-audio-3-medium", default_repo="stabilityai/stable-audio-3-medium",
-        lyrics=False, exact_length=True, max_seconds=380, steps=(4, 32, 8), description=PLAIN, gated=True,
+        lyrics=False, exact_length=True, compose=False, max_seconds=380, steps=(4, 32, 8), description=PLAIN, gated=True,
         licence="Stability AI Community License: you own what it makes; a business with over US$1 million a year in revenue needs a licence from Stability. "
                 "The files are gated: accept the terms on Hugging Face and give the studio your HF_TOKEN.",
         fake_id="fake-stable-audio-3",
     ),
     MusicModel(
         id=ACE_STEP, name="ACE-Step 1.5", url="https://huggingface.co/ACE-Step/acestep-v15-xl-turbo-diffusers", default_repo="ACE-Step/acestep-v15-xl-turbo-diffusers",
-        lyrics=True, exact_length=True, max_seconds=600, steps=(4, 60, 8), description=PLAIN, gated=False,
+        lyrics=True, exact_length=True, compose=False, max_seconds=600, steps=(4, 60, 8), description=PLAIN, gated=False,
         licence="MIT: use what it makes as you like.", fake_id="fake-ace-step",
     ),
 )

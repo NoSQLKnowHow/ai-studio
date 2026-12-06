@@ -3,7 +3,7 @@
 // setting that does not fit the form is left out and named, never forced in, and nothing here queues a run (rule 11: only a button the person presses does).
 
 import type { Draft } from "./builderTypes";
-import { FIELD_NAMES, buildDescription, emptyFields, hasDescription, type MusicForm } from "./music";
+import { FIELD_NAMES, emptyFields, hasDescription, limitsOf, modelOf, writeDescription, type MusicForm } from "./music";
 import type { Capabilities, Range } from "./types";
 import { WHITE, inkCount, normaliseColour, paletteProblem, rebuildRecipe, type VectorForm } from "./vector";
 
@@ -55,6 +55,9 @@ export function fillVector(form: VectorForm, draft: Pick<Draft, "prompt" | "sett
  *  left to build them, otherwise they are kept as written (the form's "edited" state). Lyrics turn "Add lyrics" on; `instrumental` turns it off. */
 export function fillMusic(form: MusicForm, draft: Pick<Draft, "prompt" | "settings">, caps: Capabilities): Fill<MusicForm> {
   const limits = caps.limits.music;
+  const model = modelOf(caps, form.model);  // the form's model: its own length limit, and the style its description is compared in (the builder writes MiniMax's structured one, so another
+                                            // model keeps those words as written, which is the form's "edited" state)
+  const own = limitsOf(caps, form.model);
   const s = draft.settings;
   const applied: string[] = [];
   const skipped: string[] = [];
@@ -81,12 +84,12 @@ export function fillMusic(form: MusicForm, draft: Pick<Draft, "prompt" | "settin
   if (words.length > limits.description_chars) {
     skipped.push("the description");
     next = { ...next, edited: false, text: "" };
-  } else if (words && words !== buildDescription(next.fields, !next.lyricsOn)) {
+  } else if (words && words !== writeDescription(next.fields, !next.lyricsOn, model?.description)) {
     next = { ...next, edited: true, text: words };
   } else next = { ...next, edited: false, text: "" };
 
   if (s.seconds !== undefined) {
-    if (whole(s.seconds, limits.duration)) { next = { ...next, duration: s.seconds }; applied.push(`${s.seconds} seconds`); } else skipped.push(`${String(s.seconds)} seconds`);
+    if (whole(s.seconds, own.duration)) { next = { ...next, duration: s.seconds }; applied.push(`${s.seconds} seconds`); } else skipped.push(`${String(s.seconds)} seconds`);
   }
   return { form: next, applied, skipped };
 }
