@@ -5,6 +5,8 @@
     <data>/images/<run>/<idx>-4k.png   the 4K copy of that image, made on request by the API process (DESIGN.md §27)
     <data>/thumbs/<run>/<idx>.webp     made by the API process
     <data>/inputs/staged/<id>.png      an uploaded image that no run has claimed yet (deleted after a day)
+    <data>/inputs/staged/<id>.tif      beside it, when it was uploaded as a big TIFF: the file exactly as it came, which the .png is only the preview of (DESIGN.md §49.4); a run's
+                                       copy of it is a hard link, `inputs/<run>/<position>.tif`, and a result of a local edit on it has `images/<run>/<idx>.tif` beside its preview
     <data>/thumbs/staged/<id>.webp     its thumbnail
     <data>/inputs/<run>/<position>.png the images an edit run was given: copies the run owns (position 1 = "image 1")
     <data>/thumbs/<run>/in-<position>.webp   their thumbnails (in the run's own thumbs folder, so they go with it)
@@ -142,6 +144,11 @@ class Storage:
         path = self.abs(image_rel)
         return path.with_name(f"{path.stem}-4k-enlarged.png")
 
+    def master_path(self, image_rel: str) -> Path:
+        """Where the TIFF master of a picture lives (DESIGN.md §49.4): beside the picture's preview PNG, with the same name and `.tif` ("existence is the state", as for a 4K copy). A picture
+        that was uploaded as a big TIFF, and a result of a local edit on one, has it; the PNG is then only the preview the page shows and the model is sent."""
+        return self.abs(image_rel).with_suffix(".tif")
+
     def accept_worker_image(self, rel: str, run_id: str) -> Path:
         """Validate a path reported by the worker: inside this run's folder, an existing file."""
         path = self.abs(rel)
@@ -215,7 +222,7 @@ class Storage:
     def delete_picture_files(self, path_rel: str, thumb_rel: str | None) -> None:
         """The files of one result picture, and nothing else of its run (DESIGN.md §33.3): the picture, its thumbnail and its 4K copies, the Make 4K
         one and the Enlarge one (§27.3, §28.2), which go with it (§33.2 item 8). The run's folders stay. A file that is not there is not an error."""
-        for path in (self.abs(path_rel), self.four_k_path(path_rel), self.enlarged_path(path_rel)):
+        for path in (self.abs(path_rel), self.four_k_path(path_rel), self.enlarged_path(path_rel), self.master_path(path_rel)):  # the TIFF master of a picture goes with it (§49.4)
             path.unlink(missing_ok=True)
         if thumb_rel:
             self.abs(thumb_rel).unlink(missing_ok=True)
@@ -233,6 +240,7 @@ class Storage:
     def delete_staged_files(self, upload_id: str) -> None:
         check_id(upload_id)
         (self.staged / f"{upload_id}.png").unlink(missing_ok=True)
+        (self.staged / f"{upload_id}.tif").unlink(missing_ok=True)  # the TIFF master of a staged big picture (§49.4)
         (self.staged_thumbs / f"{upload_id}.webp").unlink(missing_ok=True)
 
     def cleanup_partials(self) -> int:

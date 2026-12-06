@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import secrets
 import shutil
 import time
@@ -22,6 +23,7 @@ from typing import Any
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from . import bigedit, tiffmaster
 from . import presets as P
 from .db import Database
 from .serialize import format_ts, utcnow
@@ -114,6 +116,42 @@ def store_upload(db: Database, storage: Storage, data: bytes) -> dict[str, Any]:
     }
 
 
+def store_master(db: Database, storage: Storage, source: Path, max_megapixels: int) -> dict[str, Any]:
+    """Keep an uploaded big TIFF exactly as it came (DESIGN.md §49.4). `source` is the file as streamed to disk in the staging folder (so the move below stays on one disk); it is checked
+    (`tiffmaster.inspect_master` refuses what cannot be kept and changed in place), moved to `<id>.tif` without being read into memory, and a preview PNG (the profile as a tag, nothing
+    converted) and a thumbnail are made from it. The picture's row records the MASTER's size, so the page's edge and the server's checks speak of the real picture, and its file is the
+    preview. Raises `UploadError` (413 too large, 415 refused TIFF), and removes what it made."""
+    try:
+        info = tiffmaster.inspect_master(source)
+    except tiffmaster.MasterRefused as exc:
+        raise UploadError(415, str(exc)) from None
+    if info.width * info.height > max_megapixels * 1_000_000:
+        raise UploadError(413, f"The TIFF is {info.megapixels:.0f} megapixels ({info.width}x{info.height}); the limit is {max_megapixels}. (STUDIO_MAX_MASTER_MP raises it.)")
+    upload_id = secrets.token_hex(16)
+    master, preview = storage.staged / f"{upload_id}.tif", storage.staged / f"{upload_id}.png"
+    try:
+        os.replace(source, master)
+        bigedit.save_preview(master, info, preview)
+        thumb = storage.make_thumbnail_at(preview, storage.staged_thumbs / f"{upload_id}.webp")
+        db.add_image({
+            "id": upload_id, "run_id": None, "kind": "input", "idx": None, "seed": None, "width": info.width, "height": info.height, "has_alpha": 0,
+            "bytes": preview.stat().st_size, "path": storage.rel(preview), "thumb_path": storage.rel(thumb), "created_at": utcnow(),
+        })
+    except BaseException:
+        storage.delete_staged_files(upload_id)
+        source.unlink(missing_ok=True)
+        raise
+    return {
+        "upload_id": upload_id, "width": info.width, "height": info.height, "has_alpha": False, "bytes": preview.stat().st_size, "url": f"/api/images/{upload_id}",
+        "thumb_url": f"/api/images/{upload_id}/thumb", "master": master_facts(info),
+    }
+
+
+def master_facts(info: tiffmaster.MasterInfo) -> dict[str, Any]:
+    """What the page says of a TIFF master: its size in bytes, its bits, and whether and which colour profile it carries (told, never applied)."""
+    return {"bytes": info.file_bytes, "bits": info.bits, "megapixels": round(info.megapixels, 1), "profile": info.profile_name, "has_profile": info.profile is not None}
+
+
 def delete_upload(db: Database, storage: Storage, upload_id: str) -> bool:
     """Remove a staged upload (the page's ✕). False if there is no such upload, or a run has already claimed it."""
     if db.delete_staged(check_id(upload_id)) is None:
@@ -164,6 +202,17 @@ def resolve_refs(db: Database, storage: Storage, refs: list[Any]) -> tuple[list[
     return sources, errors
 
 
+def link_master(source: Path, target: Path) -> None:
+    """Give a run its own name for a picture's TIFF master, if the picture has one: a hard link, because the file is hundreds of megabytes, is never written to (a local edit writes a COPY),
+    and so can be shared by every run that uses it; deleting a run removes its name, and the file goes when the last name does. Where a link cannot be made (another disk) it is a copy."""
+    if not source.is_file():
+        return
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
+
+
 def copy_inputs(storage: Storage, run_id: str, sources: list[SourceImage]) -> list[dict[str, Any]]:
     """Copy each source into the run's own folder. Returns the image rows the run will own (not yet in the
     database). On any failure everything copied so far is removed. A source file that is gone raises
@@ -176,6 +225,7 @@ def copy_inputs(storage: Storage, run_id: str, sources: list[SourceImage]) -> li
             dst = folder / f"{src.position}.png"
             try:
                 shutil.copyfile(storage.abs(src.row["path"]), dst)
+                link_master(storage.master_path(src.row["path"]), dst.with_suffix(".tif"))  # a big TIFF's master goes with its preview (§49.4)
             except FileNotFoundError:
                 raise InputFileMissing(src.position) from None
             thumb_dst = storage.thumbs / run_id / f"in-{src.position}.webp"
@@ -217,7 +267,7 @@ def sweep_staged(db: Database, storage: Storage, ttl_hours: int) -> int:
 
     now = time.time()
     run_ids, staged_ids = db.known_ids()
-    for folder, suffix in ((storage.staged, ".png"), (storage.staged_thumbs, ".webp")):
+    for folder, suffix in ((storage.staged, ".png"), (storage.staged, ".tif"), (storage.staged_thumbs, ".webp")):
         for path in folder.iterdir() if folder.is_dir() else ():
             if path.suffix == suffix and path.stem not in staged_ids and now - path.stat().st_mtime > ORPHAN_AGE_SECONDS:
                 path.unlink(missing_ok=True)

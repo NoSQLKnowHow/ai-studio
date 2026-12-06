@@ -58,7 +58,7 @@ def region_of(mask: Image.Image, size: tuple[int, int]) -> Image.Image:
     width, height = size
     if abs((mask.width / mask.height) / (width / height) - 1) > SHAPE_TOLERANCE:
         raise MaskError(f"The mask is {mask.width}×{mask.height} and the picture is {width}×{height}: they are not the same shape, so the mask was made for another picture.")
-    grey = _brightness(mask)
+    grey = brightness(mask)
     if grey.size != size:
         grey = grey.resize(size, Image.Resampling.BILINEAR)  # bilinear then cut: an edge made at a smaller size stays smooth when it is scaled up
     region = grey.point(lambda value: 255 if value >= 128 else 0)
@@ -67,7 +67,7 @@ def region_of(mask: Image.Image, size: tuple[int, int]) -> Image.Image:
     return region
 
 
-def _brightness(image: Image.Image) -> Image.Image:
+def brightness(image: Image.Image) -> Image.Image:
     """A mask picture in greys: what a person sees. Transparency counts as black (an unmarked part of a mask drawn on a clear layer)."""
     if image.mode in ("RGBA", "LA", "PA") or (image.mode == "P" and "transparency" in image.info):
         rgba = image.convert("RGBA")
@@ -147,11 +147,25 @@ def changed_box(original: Image.Image, edited: Image.Image) -> Optional[tuple[in
 
 
 # ---------------------------------------------------------------- the same, on files (what the job manager calls)
+def check_mask(mask: Image.Image, size: tuple[int, int]) -> None:
+    """The checks of `region_of` (the shape, and something marked) made on the mask's own grid, without making the region at the picture's size: for a picture of a hundred megapixels that
+    would be a hundred-megabyte image made only to be looked at. A mask that is larger than the picture is scaled down to it first, as `region_of` would (a thin mark can vanish), so that
+    the answer is the same one."""
+    width, height = size
+    if abs((mask.width / mask.height) / (width / height) - 1) > SHAPE_TOLERANCE:
+        raise MaskError(f"The mask is {mask.width}×{mask.height} and the picture is {width}×{height}: they are not the same shape, so the mask was made for another picture.")
+    grey = brightness(mask)
+    if grey.width > width or grey.height > height:
+        grey = grey.resize(size, Image.Resampling.BILINEAR)
+    if grey.point(lambda value: 255 if value >= 128 else 0).getbbox() is None:
+        raise MaskError("Nothing is marked: paint the part of the picture that should change.")
+
+
 def check_mask_file(mask_path: Path, base_size: tuple[int, int]) -> None:
     """Refuse, in words, a mask that cannot be used for a picture of `base_size` (another shape, or nothing marked). Called when the run is queued, so that the person is told then and not
     after waiting in the queue."""
     with Image.open(mask_path) as mask:
-        region_of(mask, base_size)
+        check_mask(mask, base_size)
 
 
 def prepare_marked_file(base_path: Path, mask_path: Path, out_path: Path) -> None:

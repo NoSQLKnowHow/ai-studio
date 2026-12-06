@@ -47,6 +47,8 @@ class Settings:
     max_prompt_chars: int = 8000
     max_upload_mb: int = 20
     max_input_images: int = 4  # per edit; Qwen allows up to 10, raised only after measuring on the Spark
+    max_master_mb: int = 1500  # the biggest TIFF master that is kept as it is (DESIGN.md §49.4); 100 megapixels at 16 bits is about 600 MB
+    max_master_mp: int = 250  # and the most megapixels it may have
     local_edit_hint: str = LOCAL_EDIT_HINT  # the sentence added to the words of a local edit, which tells the model what the red line means (DESIGN.md §48.3); empty = none
     upload_ttl_hours: int = 24  # how long an upload that no run has claimed is kept
     draft_size: int = 512  # a draft's long side in pixels (DESIGN.md §22.2)
@@ -356,6 +358,8 @@ class Settings:
             max_prompt_chars=integer("STUDIO_MAX_PROMPT_CHARS", cls.max_prompt_chars, 100, 100_000),
             max_upload_mb=integer("STUDIO_MAX_UPLOAD_MB", cls.max_upload_mb, 1, 200),
             max_input_images=integer("STUDIO_MAX_INPUT_IMAGES", cls.max_input_images, 1, 10),
+            max_master_mb=integer("STUDIO_MAX_MASTER_MB", cls.max_master_mb, 1, 20000),
+            max_master_mp=integer("STUDIO_MAX_MASTER_MP", cls.max_master_mp, 1, 2000),
             local_edit_hint=hint("STUDIO_LOCAL_EDIT_HINT", cls.local_edit_hint),
             upload_ttl_hours=integer("STUDIO_UPLOAD_TTL_HOURS", cls.upload_ttl_hours, 1, 720),
             draft_size=integer("STUDIO_DRAFT_SIZE", cls.draft_size, 256, 1024),
