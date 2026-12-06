@@ -1,7 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
+import { Header } from "./components/Header";
 import { MusicPanel } from "./components/MusicPanel";
+import { TrackCard } from "./components/TrackCard";
+import { fillMusic } from "./promptUse";
 import {
   COMPOSING_MODELS, buildMusicRequest, buildPlainDescription, compareRequests, defaultMusicForm, descriptionOf, effectiveForm, emptyFields, limitsOf, modelFacts, modelName, modelOf,
   musicFormFromRun, musicMeta, musicModelNote, musicModels, musicPhases, musicProblem, randomSeed, sanitizeMusicForm, usableModels, withModel, writeDescription, type MusicForm,
@@ -194,8 +197,16 @@ describe("Try on every model", () => {
   });
 
   it("takes a random seed the server accepts, with room for the versions after it", () => {
-    expect(randomSeed(CAPS, () => 0)).toBe(CAPS.limits.seed.min);
-    expect(randomSeed(CAPS, () => 0.999999999)).toBeLessThanOrEqual(CAPS.limits.seed.max - CAPS.limits.music.tracks.max);
+    const { min, max } = CAPS.limits.seed;
+    const versions = CAPS.limits.music.tracks.max; // the most versions one run makes; version n uses the seed n places after the first
+    expect(versions).toBeGreaterThan(1); // with one version there is nothing to leave room for, and this test would prove nothing
+    expect(randomSeed(CAPS, () => 0)).toBe(min);
+    // The highest the draw can give is "just under 1" (Math.random never quite reaches it). The seed AND the last version's seed after it must still be ones the server takes: a draw
+    // that could land on the very top would make the later versions' seeds fall outside the limit, and the server would refuse the whole run. (An earlier version of this test drew
+    // 0.999999999, which is too far from 1 to reach the top of a range this wide, so it passed even with the room taken away.)
+    const top = randomSeed(CAPS, () => 1 - Number.EPSILON);
+    expect(top + (versions - 1)).toBeLessThanOrEqual(max);
+    expect(top).toBeGreaterThan(max - 2 * versions); // and it does use nearly the whole range: not a cap far below what the server would take
   });
 });
 
@@ -225,6 +236,39 @@ describe("a track card", () => {
     expect(musicPhases(progress, false)[0].fraction).toBeCloseTo(3 / 8);
   });
 
+  // The test above holds the RULE (musicPhases); this one holds that the CARD uses it with the run's own model. Without it a card could show a "Composing" bar that never moves for
+  // Stable Audio and ACE-Step, which have no composing stage, and the person would think the run was stuck.
+  describe("on screen, while it runs", () => {
+    const running = (model: string | undefined) => {
+      const base = makeMusicRun();
+      return {
+        ...base, status: "running" as const, tracks: [],
+        options: { ...base.options, ...(model ? { music_model: model } : { music_model: undefined }) },
+        progress: { run: base.id, image: 1, of: 1, step: 3, steps: 8, stage: "render" } as never,
+      };
+    };
+    const card = (run: ReturnType<typeof running>) =>
+      render(<TrackCard run={run} now={0} workerState="ready" transient={false} viewScope="kept" projects={controls} onReuse={nothing} onRetry={nothing} onCancel={nothing}
+        onToggleKeep={nothing} onRestore={nothing} onDelete={nothing} onDeleteTrack={nothing} onCopy={nothing} />);
+    const bars = () => [...document.querySelectorAll("[data-phase]")].map((el) => el.getAttribute("data-phase"));
+
+    it("shows one bar, the rendering's, for Stable Audio 3.0 and for ACE-Step 1.5", () => {
+      card(running(STABLE));
+      expect(bars()).toEqual(["render"]);
+      cleanup();
+      card(running(ACE));
+      expect(bars()).toEqual(["render"]);
+    });
+
+    it("shows the composing bar and then the rendering one for MiniMax-Music3, and for an old run that names no model", () => {
+      card(running(MINIMAX));
+      expect(bars()).toEqual(["compose", "render"]);
+      cleanup();
+      card(running(undefined));
+      expect(bars()).toEqual(["compose", "render"]);
+    });
+  });
+
   it("Reuse and Retry go back to the model that made it", () => {
     const made = { ...run(ACE), prompt: buildPlainDescription({ genre: "jazz" }, true), options: { ...run(ACE).options, fields: { genre: "jazz" } }, lyrics: null };
     const reused = musicFormFromRun(made as never, CAPS, form());
@@ -249,6 +293,52 @@ describe("the notes about the model that is loaded", () => {
   it("without a chosen model say what they always said", () => {
     expect(musicModelNote(worker({ model: "music", engine: null, state: "ready" }))).toBeNull();
     expect(musicModelNote(worker({ model: "image", state: "ready" }))).toContain("replaces it with the music model");
+  });
+});
+
+// ---------------------------------------------------------------- the header, and the Prompt builder's fill
+describe("the header's model details", () => {
+  // The pill's panel says which pipeline is loaded. With three music models "the music model" is no answer: it has to be the one the worker holds, or a person who loaded ACE-Step
+  // would be told it was MiniMax and could not tell why a track sounds the way it does.
+  const details = (engine: string | null, pipeline: string) => {
+    const status = { ...STATUS, worker: { ...STATUS.worker, state: "ready" as const, model: "music" as const, engine, pipeline } } as never;
+    render(<Header status={status} now={Date.now()} busy={false} tab="music" musicAvailable onModel={vi.fn(async () => true)} />);
+    fireEvent.click(document.querySelector(".pill") as HTMLElement);
+    return (screen.getByRole("region", { name: "Model details" }).querySelector("dd") as HTMLElement).textContent;
+  };
+
+  it("names the music model that is loaded", () => {
+    expect(details(STABLE, "real")).toBe("Stable Audio 3.0");
+    cleanup();
+    expect(details(ACE, "real")).toBe("ACE-Step 1.5");
+    cleanup();
+    expect(details(MINIMAX, "real")).toBe("MiniMax-Music3");
+  });
+
+  it("says the music is made by the test pipeline when it is, whichever model is chosen", () => {
+    expect(details(STABLE, "fake")).toBe("Test pipeline (fake music, no GPU)");
+  });
+});
+
+describe("filling the Music form from the Prompt builder", () => {
+  // The builder writes MiniMax's structured description. Whether the words are "what the boxes would build" (so the form keeps building them) or "written by hand" (so they are kept as
+  // they are) is judged in the style of the model the form is FOR: Stable Audio's and ACE-Step's own style is the short plain one. Judged in the wrong style, the person would see the
+  // description marked as hand-edited, and a later change in a box would no longer rewrite it.
+  const fields = { genre: "jazz", bpm: "100" };
+  const draft = (prompt: string) => ({ prompt, settings: { fields, instrumental: true } }) as never;
+  const plain = writeDescription({ ...emptyFields(), ...fields }, true, "plain");
+  const structured = writeDescription({ ...emptyFields(), ...fields }, true, "structured");
+
+  it("takes the words as the boxes' own when they are the plain style, for a model whose style that is", () => {
+    expect(plain).not.toBe(structured); // else this test proves nothing about which style was compared
+    const filled = fillMusic(withModel(form(), CAPS, ACE), draft(plain), CAPS).form;
+    expect(filled).toMatchObject({ model: ACE, edited: false, text: "" });
+    expect(fillMusic(withModel(form(), CAPS, STABLE), draft(plain), CAPS).form.edited).toBe(false);
+  });
+
+  it("keeps the words as written when they are not that model's style: the plain words are not what MiniMax-Music3 would build", () => {
+    expect(fillMusic(form(), draft(plain), CAPS).form).toMatchObject({ model: MINIMAX, edited: true, text: plain });
+    expect(fillMusic(form(), draft(structured), CAPS).form.edited).toBe(false); // while the structured words are, for MiniMax
   });
 });
 
@@ -334,6 +424,40 @@ describe("the Music panel with three models", () => {
     expect(bodies[0].options.seed).not.toBeNull();
     expect(bodies.map((b) => b.options.steps)).toEqual([30, 8, 8]);
     expect(push).toHaveBeenCalledWith("info", expect.stringContaining("Started 3 tracks to compare: MiniMax-Music3, Stable Audio 3.0, ACE-Step 1.5."));
+  });
+
+  // The seed is the one thing that must be the SAME for every model, or the comparison is not fair (the models would be judged on different luck). The page decides which seed:
+  // the form's own when the person locked it (to repeat a track), else one fresh random one for the whole set. `compareRequests` only passes along what it is handed, so these
+  // two tests are what hold the page's choice.
+  it("Try on every model gives every model the form's seed when it is locked", async () => {
+    const { onRun } = panel();
+    type("Genre", "ambient");
+    fireEvent.click(screen.getByText("Advanced"));
+    fireEvent.click(screen.getByLabelText("Lock seed"));
+    type("Seed", "1234");
+    fireEvent.click(screen.getByRole("button", { name: "Try on every model" }));
+    await waitFor(() => expect(onRun).toHaveBeenCalledTimes(3));
+    const seeds = vi.mocked(api.createMusicRun).mock.calls.map((call) => call[0].options.seed);
+    expect(seeds).toEqual([1234, 1234, 1234]);
+  });
+
+  it("Try on every model gives every model one fresh random seed when the seed is not locked, whatever number the seed box still holds", async () => {
+    const draw = vi.spyOn(Math, "random").mockReturnValue(0.5); // so the "random" seed is one the test can name
+    try {
+      const { onRun } = panel();
+      type("Genre", "ambient");
+      fireEvent.click(screen.getByText("Advanced"));
+      fireEvent.click(screen.getByLabelText("Lock seed")); // lock it only to put a number in the box...
+      type("Seed", "1234");
+      fireEvent.click(screen.getByLabelText("Lock seed")); // ...then let it go: the box keeps 1234 but the seed is no longer the person's
+      fireEvent.click(screen.getByRole("button", { name: "Try on every model" }));
+      await waitFor(() => expect(onRun).toHaveBeenCalledTimes(3));
+      const expected = randomSeed(CAPS, () => 0.5);
+      expect(expected).not.toBe(1234);
+      expect(vi.mocked(api.createMusicRun).mock.calls.map((call) => call[0].options.seed)).toEqual([expected, expected, expected]);
+    } finally {
+      draw.mockRestore();
+    }
   });
 
   it("Try on every model needs something to describe, and is not offered when only one model can run", async () => {
