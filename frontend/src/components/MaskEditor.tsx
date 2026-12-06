@@ -4,7 +4,7 @@ import { useReturnFocus } from "../hooks";
 import { encodeMaskPng, loadMaskRegion } from "../maskcanvas";
 import {
   BRUSH_DEFAULT, BRUSH_MAX, BRUSH_MIN, DEFAULT_EDGE, EDGES, MOSTLY_ALL, addOp, applyOp, canRedo, canUndo, circleOp, clearAll, coverage, emptyHistory, extendStroke, isMeaningful, markedWords,
-  rasterize, rectFromPercent, rectOp, redo, startStroke, undo, workSize, type Edge, type MaskOp, type Tool,
+  rasterize, rectFromPercent, rectOp, redo, startStroke, undo, workSizeFor, type Edge, type MaskOp, type Tool,
 } from "../maskedit";
 import type { MaskResult, TrayMask } from "../tray";
 import { BrushIcon, CircleIcon, CloseIcon, PlusIcon, RectIcon, RedoIcon, TrashIcon, UndoIcon } from "./icons";
@@ -23,6 +23,8 @@ interface Props {
   height: number;
   /** What was marked before, to open it again (with its undo), or null for a new region. */
   initial: TrayMask | null;
+  /** The picture is a TIFF kept as it is (DESIGN.md §49): the region is made at a finer size, and the words say what is different. */
+  master?: boolean;
   onDone: (result: MaskResult) => void;
   onCancel: () => void;
   /** Stand-ins for the two things that need a browser, so that a test can do without a canvas. */
@@ -37,8 +39,8 @@ const TOOLS: ReadonlyArray<{ id: Tool; label: string; key: string; icon: ReactEl
 ];
 
 /** The marks and the picture under them. Its own component so that opening the editor for another picture starts from that picture's marks (it is keyed by the tile). */
-function Editor({ label, pictureUrl, width, height, initial, onDone, onCancel, encode = encodeMaskPng, loadRegion = loadMaskRegion }: Omit<Props, "open">) {
-  const work = useMemo(() => workSize(width, height), [width, height]);
+function Editor({ label, pictureUrl, width, height, initial, master = false, onDone, onCancel, encode = encodeMaskPng, loadRegion = loadMaskRegion }: Omit<Props, "open">) {
+  const work = useMemo(() => workSizeFor(width, height, master), [width, height, master]);
   const [history, setHistory] = useState(initial?.history ?? emptyHistory);
   const [base, setBase] = useState<Uint8Array | null>(initial?.base ?? null);
   const [loading, setLoading] = useState(!!initial?.fromRun && !initial.base);
@@ -193,6 +195,12 @@ function Editor({ label, pictureUrl, width, height, initial, onDone, onCancel, e
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancelDrag} />
       </div>
       <p className="mask-status" role="status" aria-live="polite" data-testid="mask-status">{words}</p>
+      {master && (
+        <p className="mask-note" data-note="master">
+          This picture is a TIFF kept as it is, and you are marking on a preview of it. Only the part you mark, and a thin edge around it, is changed in the file, at the file's own detail;
+          the rest of the file, its colour profile and its notes are not touched.
+        </p>
+      )}
       {nearlyAll && <p className="mask-note">Nearly all of the picture is marked: that is the same as an ordinary edit, and it is quicker to send the picture without a region.</p>}
       <fieldset className="mask-edge">
         <legend>Edge of the change</legend>

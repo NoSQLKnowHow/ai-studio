@@ -32,15 +32,16 @@ def purge_time(deleted_at: Optional[str], days: int) -> Optional[str]:
     return format_ts(parse_ts(deleted_at) + timedelta(days=days))
 
 
-def four_k_fields(row: sqlite3.Row, base: str, copy: Optional[dict[str, Any]]) -> dict[str, Any]:
+def four_k_fields(row: sqlite3.Row, base: str, copy: Optional[dict[str, Any]], master: bool = False) -> dict[str, Any]:
     """What a picture says about Make 4K and Enlarge (DESIGN.md §27.3, §28.2): `can_4k` is the server's rule for whether Make 4K
     is offered, `four_k_size` is what it would make (null if it is not offered); `can_enlarge` and `enlarge_size` are the same for
     Enlarge (the same frame, up to 4x, with how many x2 passes of the model it takes). `four_k` is the copy if one has been made
     (`copy` is its file's size in bytes, its width and height, and its `method`, `resize` or `model`), else None. The same for a
     result and for an edit's source. An Enlarge copy replaces a Make 4K copy at the same address, so its URLs carry the method:
-    a browser that kept the old one (the address is immutable) fetches the new one."""
-    plan = plan_or_none(row["width"], row["height"])
-    enlarge = enlarge_plan_or_none(row["width"], row["height"])
+    a browser that kept the old one (the address is immutable) fetches the new one. **A picture with a TIFF master (DESIGN.md §49.4) is offered neither**: its PNG is only a preview, a copy made
+    from it would be worse than the master it stands for, and a master is already as big as a 4K picture or bigger."""
+    plan = None if master else plan_or_none(row["width"], row["height"])
+    enlarge = None if master else enlarge_plan_or_none(row["width"], row["height"])
     four_k = None
     if copy is not None:
         suffix = "?method=model" if copy.get("method") == "model" else ""
@@ -83,7 +84,7 @@ def image_payload(row: sqlite3.Row, four_k: Optional[dict[str, Any]] = None, mas
         "url": base,
         "thumb_url": f"{base}/thumb" if row["thumb_path"] else None,
         "download_url": f"{base}?download=1",
-        **four_k_fields(row, base, four_k),
+        **four_k_fields(row, base, four_k, bool(master)),
         **master_fields(base, master),
     }
 
@@ -211,7 +212,7 @@ def input_payload(row: sqlite3.Row, four_k: Optional[dict[str, Any]] = None, mas
         "has_alpha": bool(row["has_alpha"]),
         "url": base,
         "thumb_url": f"{base}/thumb" if row["thumb_path"] else None,
-        **four_k_fields(row, base, four_k),
+        **four_k_fields(row, base, four_k, bool(master)),
         **master_fields(base, master),
     }
 

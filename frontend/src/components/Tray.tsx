@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { maskWords, maskedItem, type MaskResult, type TrayItem } from "../tray";
+import { maskWords, maskedItem, masterItem, masterWords, type MaskResult, type TrayItem } from "../tray";
 import type { TrayNote } from "../useTray";
 import { ChevronLeft, ChevronRight, CloseIcon, GripIcon, PlusIcon, RegionIcon } from "./icons";
 import { MaskEditor } from "./MaskEditor";
@@ -36,6 +36,7 @@ export function Tray({ items, cap, notes, announcement, showShape, followed, hea
   const [marking, setMarking] = useState<string | null>(null); // the tile whose region is being marked in the editor
   const refocus = useRef<{ key: string; action: "earlier" | "later" } | null>(null);
   const masked = maskedItem(items);
+  const master = masterItem(items); // a TIFF kept as it is, if the tray has one (DESIGN.md §49)
   const full = items.length + (masked ? 1 : 0) >= cap; // the mask counts as an image
   const editing = items.find((item) => item.key === marking) ?? null;
 
@@ -94,6 +95,12 @@ export function Tray({ items, cap, notes, announcement, showShape, followed, hea
                 <span className="tray-gap" aria-hidden="true">{item.missing ? "Missing" : "…"}</span>
               )}
               <span className="tray-grip" aria-hidden="true"><GripIcon /></span>
+              {item.master && (
+                <span className="tray-master" data-master="true" title={masterWords(item) ?? undefined}>
+                  <span aria-hidden="true">TIFF</span>
+                  <span className="sr-only">{masterWords(item)}</span>
+                </span>
+              )}
               {item.mask && (
                 <span className="tray-region" data-region={item.mask.state} title={maskWords(item.mask) ?? undefined}>
                   <span aria-hidden="true">Region</span>
@@ -168,6 +175,14 @@ export function Tray({ items, cap, notes, announcement, showShape, followed, hea
         </p>
       )}
 
+      {master && (
+        <p className="tray-shape" data-note="master">
+          Image {items.indexOf(master) + 1} is a TIFF kept exactly as it is: no colour conversion, and its colour profile stays with it. {masked === master
+            ? "The result will be a TIFF too, the same file with only the marked part changed (and a preview of it here)."
+            : "Mark the part to change and only that part is changed in the file, at its full detail. Without a marked part the model works on a smaller copy and makes an ordinary picture."}
+        </p>
+      )}
+
       {showShape && !masked && items.length > 0 && (
         <div className="tray-shape">
           <label>
@@ -202,6 +217,7 @@ export function Tray({ items, cap, notes, announcement, showShape, followed, hea
         width={editing?.width ?? 1}
         height={editing?.height ?? 1}
         initial={editing?.mask ?? null}
+        master={!!editing?.master}
         key={editing?.key ?? "none"}
         onCancel={() => setMarking(null)}
         onDone={(result) => {

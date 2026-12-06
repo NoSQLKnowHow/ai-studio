@@ -31,6 +31,9 @@ export const isImageType = (file: File): boolean => file.type.startsWith("image/
 /** A file that may be a picture: its type says so, or says nothing (some systems give none for a .webp). The server decides for the second kind. */
 export const mayBePicture = (file: File): boolean => file.type === "" || file.type.startsWith("image/");
 
+/** A TIFF, by its type or its name (some systems give a .tif no type at all). The tray keeps a TIFF exactly as it is, with its own size limit (DESIGN.md §49.4). */
+export const isTiffFile = (file: Pick<File, "name" | "type">): boolean => file.type === "image/tiff" || /\.tiff?$/i.test(file.name);
+
 /** The pictures on a clipboard, in the order it holds them. Most browsers list a pasted picture in `files`; some only among the `items`, so those are
  *  looked at when `files` has none (never both, or one picture would count twice). */
 export function pastedPictures(data: Pick<DataTransfer, "files" | "items"> | null | undefined): File[] {

@@ -66,7 +66,7 @@ import {
   type Scale,
 } from "./options";
 import { initialState, reducer } from "./store";
-import { edgeOf } from "./maskedit";
+import { edgeLimitsFor, edgeOf } from "./maskedit";
 import { editCost, followedPosition, inputRefs, insertReference, localEditFor, shapeFromForRequest, submitBlock, type KnownImage } from "./tray";
 import {
   isImageRun, isMusicRun, isSpeechRun, isVectorRun, isVideoRun, type BinnedImage, type BinnedTrack, type BinnedVectorItem, type CreateRunBody, type Facets, type FourKTarget, type ImageInfo, type ImageRun,
@@ -414,7 +414,7 @@ export default function App() {
       const maskInput = all.find((item) => item.input.role === "mask")?.input;
       const local = run.options.local_edit;
       const index = local ? pictureItems.findIndex((item) => item.input.position === local.base) : -1; // the picture the region was marked on: by the place it had among all the images
-      const region = local && maskInput && index >= 0 ? { index, input: maskInput, edge: edgeOf(local, sources[index].width, sources[index].height, caps.limits.local_edit) } : undefined;
+      const region = local && maskInput && index >= 0 ? { index, input: maskInput, edge: edgeOf(local, sources[index].width, sources[index].height, edgeLimitsFor(caps.limits.local_edit, sources[index].width, sources[index].height, !!sources[index].master)) } : undefined;
       const outcome = tray.replaceWith(sources, region);
       tray.setShapeKey(run.options.shape_from ? outcome.keys[run.options.shape_from - 1] ?? null : null);
       message = `Loaded the prompt, options and ${outcome.added} ${outcome.added === 1 ? "image" : "images"}. Seed locked to ${run.options.seed}.`

@@ -1373,6 +1373,7 @@ button.badge-variation:disabled { cursor: default; }
 .tray-mark button:disabled { opacity: 0.35; cursor: default; }
 .tray-region { position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); font-size: 11px; line-height: 1.4; padding: 0 6px; border-radius: 9px; background: #d32f2f; color: #fff; pointer-events: none; white-space: nowrap; }
 .tray-region[data-region="uploading"] { opacity: 0.7; }
+.tray-master { position: absolute; left: 7px; top: 7px; font-size: 11px; line-height: 1.4; padding: 0 6px; border-radius: 9px; background: #1565c0; color: #fff; pointer-events: none; white-space: nowrap; letter-spacing: 0.04em; } /* a TIFF kept as it is (DESIGN.md §49) */
 
 .mask-dialog { width: min(940px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; }
 .mask-title-picture { font-weight: 400; color: var(--text-2); font-size: 14px; }

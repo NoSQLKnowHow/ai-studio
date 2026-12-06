@@ -2,7 +2,7 @@
 // order it will see them. Everything here is a pure function of the list, so the rules (the cap, the order, what
 // blocks Generate, what "image N" in the prompt refers to) can be tested without a browser.
 
-import { edgeOf, localEditOption, type Edge, type EdgeLimits, type History } from "./maskedit";
+import { edgeLimitsFor, edgeOf, localEditOption, type Edge, type EdgeLimits, type History } from "./maskedit";
 import type { InputRef } from "./types";
 
 /** The region marked on one picture of the tray, for a local edit (DESIGN.md §48.5). It is a picture of its own that goes with the edit as its mask (role `mask`, the last of the images),
@@ -19,6 +19,14 @@ export interface TrayMask {
   fromRun: boolean; // true while the region has only been taken from an earlier run's mask and not yet read into `base`
 }
 
+/** What the tray knows about a picture's TIFF master (DESIGN.md §49.4): the file is kept as it is. The numbers are null for a picture that was not just uploaded (the server tells the page of a
+ *  master's size, not of its colour depth). */
+export interface MasterLabel {
+  bytes: number | null;
+  bits: number | null;
+  profile: string | null;
+}
+
 export interface TrayItem {
   key: string; // a stable id for this page only: reordering changes positions, never keys
   name: string; // the file's name, for labels
@@ -33,6 +41,7 @@ export interface TrayItem {
   hasAlpha: boolean;
   missing: boolean; // its picture could not be loaded, so the file is probably gone
   mask?: TrayMask | null; // the region marked on it for a local edit (at most one picture of the tray has one)
+  master?: MasterLabel | null; // set for a picture that is a TIFF kept as it is: the region is marked on its preview and put into a copy of the file (DESIGN.md §49)
 }
 
 /** An image the server already has (an earlier result or input) that can go straight into the tray. */
@@ -44,6 +53,7 @@ export interface KnownImage {
   width: number;
   height: number;
   hasAlpha: boolean;
+  master?: MasterLabel | null;
 }
 
 /** How many more images fit. */
@@ -127,7 +137,29 @@ export function inputRefs(items: readonly TrayItem[]): InputRef[] {
 export function localEditFor(items: readonly TrayItem[], limits: EdgeLimits | undefined): { base: number; grow: number; feather: number } | null {
   const item = maskedItem(items);
   if (!item?.mask || !limits || !item.width || !item.height) return null;
-  return localEditOption(positionOf(items, item.key), item.mask.edge, item.width, item.height, limits);
+  return localEditOption(positionOf(items, item.key), item.mask.edge, item.width, item.height, edgeLimitsFor(limits, item.width, item.height, !!item.master));
+}
+
+/** The first picture of the tray that is a TIFF master, if there is one. */
+export function masterItem(items: readonly TrayItem[]): TrayItem | undefined {
+  return items.find((item) => !!item.master);
+}
+
+/** "12 MP" or "101 MP": a picture's size in megapixels, for a tile's words. */
+export function megapixelsText(width: number, height: number): string {
+  const mp = (width * height) / 1_000_000;
+  return `${mp >= 10 ? Math.round(mp) : Math.round(mp * 10) / 10} MP`;
+}
+
+/** What a tile says about a TIFF kept as it is, for its tooltip and a screen reader: null for a picture that is not one. */
+export function masterWords(item: Pick<TrayItem, "master" | "width" | "height">): string | null {
+  const master = item.master;
+  if (!master) return null;
+  const parts = ["TIFF, kept as it is"];
+  if (master.bits) parts.push(`${master.bits}-bit`);
+  if (item.width && item.height) parts.push(megapixelsText(item.width, item.height));
+  if (master.profile) parts.push(master.profile);
+  return parts.join(", ");
 }
 
 /** What a tile says about its region, for its label and its words: null when it has none. */

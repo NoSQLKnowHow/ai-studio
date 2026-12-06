@@ -1013,6 +1013,11 @@ class JobManager:
         self._publish_run(run_id)
         self._publish_projects()
 
+    def _refuse_for_master(self, image: sqlite3.Row) -> None:
+        """Make 4K and Enlarge work from the picture's PNG, which for a picture with a TIFF master is only its preview (DESIGN.md §49.4): they are refused, in words, before any file work."""
+        if self._master_of(image["path"]) is not None:
+            raise fourk.NotEligible("This picture is a TIFF kept as it is, and its PNG is only a preview of it. Download the TIFF instead: it is the full picture.")
+
     async def make_4k(self, image_id: str) -> tuple[dict[str, Any], bool]:
         """Make the 4K copy of a result image if it has none (DESIGN.md §27). Returns the updated run and whether this
         call made the file. Raises ImageNotFound, fourk.NotEligible (before any file work, from the stored size), or
@@ -1021,6 +1026,7 @@ class JobManager:
         if image is None or image["run_id"] is None:  # an image no run owns (a staged upload) is not part of the history
             raise ImageNotFound(image_id)
         fourk.plan_4k(image["width"], image["height"])  # NotEligible, with the reason, before touching any file
+        self._refuse_for_master(image)
         build = self._making_4k.get(image_id)
         first = build is None
         if build is None:
@@ -1065,6 +1071,7 @@ class JobManager:
         if image is None or image["run_id"] is None:  # an image no run owns (a staged upload) is not part of the history
             raise ImageNotFound(image_id)
         fourk.plan_enlarge(image["width"], image["height"])  # NotEligible, with the reason, before touching any file
+        self._refuse_for_master(image)
         try:
             already = fourk.file_size(self.storage.enlarged_path(image["path"])) is not None
         except StorageError as exc:

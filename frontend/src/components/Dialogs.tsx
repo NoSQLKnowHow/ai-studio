@@ -4,6 +4,7 @@ import { deleteItemQuestion, deleteItemTitle, emptyBinQuestion, type BinContents
 import { useReturnFocus } from "../hooks";
 import { RefineButton } from "../promptLinks";
 import { largerTarget } from "../options";
+import { masterDownload, previewDownloadTitle } from "../master";
 import type { KnownImage } from "../tray";
 import type { FourKTarget, ImageInfo, ImageRun, Run, UpscalerStatus } from "../types";
 import { viewerItems, viewerKnown, viewerTitle } from "../viewer";
@@ -128,7 +129,10 @@ export function Lightbox({ run, index, notice, canEdit, canAnimate, readOnly, ma
                   )}
                   {result && !readOnly && <RefineButton run={run} image={result} className="button small" compact />}
                   <ViewerAnnotationsButton run={run} open={notesOpen} panelId={notesPanel} buttonRef={notesButton} onToggle={() => setNotesOpen(!notesOpen)} />
-                  {result && <a className="button small" href={result.download_url} download><DownloadIcon /> Download</a>}
+                  {result && <a className="button small" href={result.download_url} download title={previewDownloadTitle(result)}><DownloadIcon /> {result.master ? "Download preview" : "Download"}</a>}
+                  {result && masterDownload(result) && (
+                    <a className="button small" href={masterDownload(result)!.href} download data-action="download-tiff" title={masterDownload(result)!.title}><DownloadIcon /> {masterDownload(result)!.label}</a>
+                  )}
                   {/* Delete picture (DESIGN.md §33.1): on a RESULT of a finished run that is not in the bin; never on an edit's source, which is the run's
                       input, and never while Make 4K or Enlarge is working on this picture (the copy being written would be left behind) */}
                   {result && !readOnly && run.status !== "queued" && run.status !== "running" && (

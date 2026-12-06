@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, uploadImage } from "./api";
-import { NOT_A_PICTURE, mayBePicture } from "./paste";
+import { NOT_A_PICTURE, isTiffFile, mayBePicture } from "./paste";
 import type { Edge } from "./maskedit";
 import { addItems, moveBy as moveByInList, moveItem, positionOf, removeItem, room, type KnownImage, type MaskResult, type TrayItem, type TrayMask } from "./tray";
 import type { Capabilities, ImageRun, RunInput } from "./types";
@@ -24,6 +24,7 @@ export interface AddOutcome {
 export function useTray(caps: Capabilities | null) {
   const cap = caps?.limits.input_images.max ?? 0;
   const uploadLimitMb = caps?.limits.upload_mb ?? 20;
+  const masterLimitMb = caps?.limits.master?.max_mb ?? 1500; // a TIFF is kept as it is and has a limit of its own (DESIGN.md §49.4)
   const [items, setItems] = useState<TrayItem[]>([]);
   const [shapeKey, setShapeKey] = useState<string | null>(null);
   const [notes, setNotes] = useState<TrayNote[]>([]);
@@ -85,6 +86,7 @@ export function useTray(caps: Capabilities | null) {
         patch(key, {
           state: "ready", progress: 1, ref: { upload_id: result.upload_id }, thumbUrl: result.thumb_url ?? result.url, fullUrl: result.url,
           previewUrl: null, width: result.width, height: result.height, hasAlpha: result.has_alpha,
+          master: result.master ? { bytes: result.master.bytes, bits: result.master.bits, profile: result.master.profile } : null, // a TIFF: kept as it came; its size is the file's, not the preview's
         });
       },
       (error: unknown) => {
@@ -102,7 +104,6 @@ export function useTray(caps: Capabilities | null) {
    *  are kept. What was refused is returned as `problems` and, unless `quiet`, posted in the tray, which is where a person adding to Edit is looking. Generate
    *  asks for `quiet` because its tray is not on screen: it says the reasons itself, in a toast, or posts them once the card has become Edit (§36.2). */
   const addFiles = useCallback((files: File[], quiet = false): AddOutcome => {
-    const limit = uploadLimitMb * 1024 * 1024;
     const problems: string[] = [];
     const problem = (text: string) => {
       problems.push(text);
@@ -113,15 +114,18 @@ export function useTray(caps: Capabilities | null) {
         problem(`${file.name || "A file"}: ${NOT_A_PICTURE}`);
         return false;
       }
-      if (file.size > limit) {
-        problem(`${file.name || "A file"}: the file is larger than ${uploadLimitMb} MB.`);
+      const tiff = isTiffFile(file); // a TIFF is kept exactly as it is, and may be much bigger than an ordinary picture
+      const megabytes = tiff ? masterLimitMb : uploadLimitMb;
+      if (file.size > megabytes * 1024 * 1024) {
+        problem(`${file.name || "A file"}: the file is larger than ${megabytes} MB${tiff ? " (the limit for a TIFF on this server)" : ""}.`);
         return false;
       }
       return true;
     });
     const candidates = usable.map<TrayItem>((file) => ({
       key: newKey(), name: file.name || "pasted image", state: "uploading", progress: 0, ref: null, thumbUrl: null,
-      previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null, width: null, height: null, hasAlpha: false, missing: false,
+      previewUrl: file.type.startsWith("image/") && !isTiffFile(file) ? URL.createObjectURL(file) : null, // (a browser cannot show a TIFF: the tile waits for the server's preview)
+      width: null, height: null, hasAlpha: false, missing: false,
     }));
     const { items: next, skipped } = addItems(latest.current, candidates, cap);
     const accepted = next.slice(latest.current.length);
@@ -131,13 +135,13 @@ export function useTray(caps: Capabilities | null) {
     if (skipped) problem(`${skipped} ${skipped === 1 ? "image" : "images"} did not fit: one edit takes at most ${cap}.`);
     if (accepted.length) setAnnouncement(accepted.length === 1 ? `Image ${next.length} added.` : `${accepted.length} images added.`);
     return { added: accepted.length, skipped, keys: accepted.map((item) => item.key), problems };
-  }, [cap, commit, note, startUpload, uploadLimitMb]);
+  }, [cap, commit, masterLimitMb, note, startUpload, uploadLimitMb]);
 
   /** Add images the server already has (Edit this on a result). */
   const addKnown = useCallback((images: KnownImage[]): AddOutcome => {
     const candidates = images.map<TrayItem>((image) => ({
       key: newKey(), name: image.name, state: "ready", progress: 1, ref: { image_id: image.imageId }, thumbUrl: image.thumbUrl, fullUrl: image.url ?? null,
-      previewUrl: null, width: image.width, height: image.height, hasAlpha: image.hasAlpha, missing: false,
+      previewUrl: null, width: image.width, height: image.height, hasAlpha: image.hasAlpha, missing: false, master: image.master ?? null,
     }));
     const { items: next, skipped } = addItems(latest.current, candidates, cap);
     commit(next);

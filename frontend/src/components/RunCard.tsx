@@ -9,6 +9,7 @@ import { AlertIcon, AnimateIcon, CopyIcon, DownloadIcon, EditIcon, EnlargeIcon, 
 import { canMoreLikeThis, countChip, familyOf, sourceChip } from "../variations";
 import { ProjectMenu, projectOf, type ProjectControls } from "./ProjectMenu";
 import { loadView } from "../loadProgress";
+import { masterDownload, previewDownloadTitle } from "../master";
 import { LoadProgressView } from "./LoadProgress";
 
 interface Props {
@@ -265,8 +266,13 @@ export function RunCard({ run, now, workerState, worker, canEdit, making4k, enla
             </button>
           )}
           {run.images.length === 1 && (
-            <a className="button small ghost" href={run.images[0].download_url} download>
-              <DownloadIcon /> Download
+            <a className="button small ghost" href={run.images[0].download_url} download title={previewDownloadTitle(run.images[0])}>
+              <DownloadIcon /> {run.images[0].master ? "Download preview" : "Download"}
+            </a>
+          )}
+          {run.images.length === 1 && masterDownload(run.images[0]) && (
+            <a className="button small ghost" href={masterDownload(run.images[0])!.href} download data-action="download-tiff" title={masterDownload(run.images[0])!.title}>
+              <DownloadIcon /> {masterDownload(run.images[0])!.label}
             </a>
           )}
           {run.images.length === 1 && (

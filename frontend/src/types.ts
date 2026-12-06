@@ -71,8 +71,26 @@ export interface EnlargeSize extends FourKSize {
   passes: number;
 }
 
-/** What a picture the studio holds says about Make 4K and Enlarge: a result (ImageInfo) or an edit's source (RunInput) alike. */
+/** A picture's TIFF master (DESIGN.md §49.4): present ONLY on a picture that has one. The picture's own `url` is then the preview PNG (at most 2048 pixels on its long side); the master is the
+ *  file the studio keeps exactly as it came or as a local edit made it, and `download_url` sends it. */
+export interface MasterFile {
+  bytes: number;
+  url: string;
+  download_url: string;
+}
+
+/** What the server found in a TIFF that was just uploaded (DESIGN.md §49.4). `profile` is the embedded colour profile's name, when it has one and it can be read. */
+export interface MasterFacts {
+  bytes: number;
+  bits: number; // 8 or 16 bits for each of red, green and blue
+  megapixels: number;
+  profile: string | null;
+  has_profile: boolean;
+}
+
+/** What a picture the studio holds says about Make 4K and Enlarge: a result (ImageInfo) or an edit's source (RunInput) alike. A picture that has a TIFF master (`master`) is offered neither. */
 export interface FourKTarget {
+  master?: MasterFile;
   id: string;
   can_4k: boolean; // the server's rule for whether Make 4K is offered for this picture
   four_k_size: FourKSize | null; // what it would make; null when it is not offered
@@ -728,7 +746,8 @@ export interface Capabilities {
     size: Range & { multiple: number; max_pixels: number };
     draft: { long_side: number; steps: number }; // what a draft may be: its long side in pixels, and its most steps
     input_images: Range; // how many images one edit may use
-    local_edit: { grow: Range & { default: number }; feather: Range & { default: number } }; // a local edit's edge, in pixels of the picture edited (DESIGN.md §48)
+    local_edit: { grow: Range & { default: number }; feather: Range & { default: number }; big_edge_divisor: number }; // a local edit's edge, in pixels of the picture edited (DESIGN.md §48); on a TIFF master up to its long side over `big_edge_divisor` (§49.5)
+    master: { max_mb: number; max_mp: number }; // how big a TIFF kept as it is may be, in megabytes and megapixels (DESIGN.md §49.4)
     resolutions: number[]; // Edit's 1K / 2K choices (1024, 2048)
     upload_mb: number; // the largest single upload
     edit_warn_units: number; // an edit costing more units than this gets a warning; 0 = never (DESIGN.md §21.4)
@@ -789,6 +808,7 @@ export interface UploadResult {
   bytes: number;
   url: string;
   thumb_url: string | null;
+  master?: MasterFacts; // only for a TIFF: it is kept as it came, and `url` is its preview (DESIGN.md §49.4)
 }
 
 export interface CreateRunBody {

@@ -17,6 +17,8 @@ export const BRUSH_MIN = 0.004; // a brush's radius as a fraction of the long si
 export const BRUSH_MAX = 0.15; // …about a seventh of the picture
 export const BRUSH_DEFAULT = 0.03;
 export const WORK_LONG_SIDE = 1024; // the mask is made and sent at no more than this on its long side: the server scales it up to the picture and the edge is soft anyway
+export const MASTER_WORK_LONG_SIDE = 2048; // …and for a big TIFF master twice that: the picture is a hundred megapixels, so a mask pixel is several of its own and a finer mask places the line better (DESIGN.md §49.5)
+export const EDGE_CAP = 1024; // the most an edge may be on any picture: the server's own cap (`localedit.EDGE_CAP`)
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const unit = (value: number) => clamp(value, 0, 1);
@@ -185,6 +187,20 @@ export const DEFAULT_EDGE: Edge = "soft";
 export interface EdgeLimits {
   grow: { min: number; max: number; default: number };
   feather: { min: number; max: number; default: number };
+  big_edge_divisor?: number; // on a TIFF master the edge may be up to the long side over this (the server's `localedit.BIG_EDGE_DIVISOR`)
+}
+
+/** The size the mask is made at: `workSize` at the long side that suits the picture (a TIFF master gets the larger). */
+export function workSizeFor(width: number, height: number, master: boolean): { width: number; height: number } {
+  return workSize(width, height, master ? MASTER_WORK_LONG_SIDE : WORK_LONG_SIDE);
+}
+
+/** The limits of the edge for this picture: the server's, and for a TIFF master the wider ones it allows (a sixteenth of the long side, at most `EDGE_CAP`, never less than the ordinary limit): 64 pixels
+ *  are a hair on a picture a hundred megapixels big. The same rule as the server's `localedit.edge_limit`, so a request made from these is never refused for its edge. */
+export function edgeLimitsFor(limits: EdgeLimits, width: number, height: number, master: boolean): EdgeLimits {
+  if (!master || !limits.big_edge_divisor) return limits;
+  const max = Math.max(limits.grow.max, Math.min(EDGE_CAP, Math.floor(Math.max(width, height) / limits.big_edge_divisor)));
+  return { ...limits, grow: { ...limits.grow, max }, feather: { ...limits.feather, max } };
 }
 
 /** The grow and the feather (in pixels of the picture being edited) for an edge, scaled to the picture: 1024 pixels on the long side with Soft is the server's own default (8 and 12), a

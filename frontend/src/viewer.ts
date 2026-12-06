@@ -30,8 +30,10 @@ export function viewerKnown(run: ImageRun, item: ViewerItem): KnownImage {
   const label = run.prompt.length > 40 ? `${run.prompt.slice(0, 40)}…` : run.prompt;
   if (item.kind === "source") {
     const { input } = item;
-    return { imageId: input.id, name: `Source ${item.number}: ${label}`, thumbUrl: input.thumb_url ?? input.url, url: input.url, width: input.width, height: input.height, hasAlpha: input.has_alpha };
+    return { imageId: input.id, name: `Source ${item.number}: ${label}`, thumbUrl: input.thumb_url ?? input.url, url: input.url, width: input.width, height: input.height, hasAlpha: input.has_alpha,
+      master: input.master ? { bytes: input.master.bytes, bits: null, profile: null } : null };
   }
   const { image } = item;
-  return { imageId: image.id, name: `${label} (${image.seed})`, thumbUrl: image.thumb_url ?? image.url, url: image.url, width: image.width, height: image.height, hasAlpha: image.has_alpha };
+  return { imageId: image.id, name: `${label} (${image.seed})`, thumbUrl: image.thumb_url ?? image.url, url: image.url, width: image.width, height: image.height, hasAlpha: image.has_alpha,
+    master: image.master ? { bytes: image.master.bytes, bits: null, profile: null } : null };
 }

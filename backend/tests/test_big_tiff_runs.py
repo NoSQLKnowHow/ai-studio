@@ -17,7 +17,7 @@ import struct
 
 import numpy as np
 import pytest
-from conftest import create_edit, stage, wait_for
+from conftest import create_edit, create_run, stage, wait_for
 from PIL import Image, ImageDraw
 from tiff_support import random_picture, write_tiff
 
@@ -320,3 +320,21 @@ def test_the_sweep_removes_an_expired_tiff_with_its_preview_and_an_orphan_master
     assert client.portal.call(client.app.state.jobs.sweep_uploads) >= 1
     left = sorted(path.name for path in storage.staged.iterdir())
     assert left == sorted([f"{new['upload_id']}.png", f"{new['upload_id']}.tif"]), left
+
+
+# ---------------------------------------------------------------- what is not offered for a picture that has a master
+def test_make_4k_and_enlarge_are_not_offered_for_a_picture_with_a_tiff_and_are_refused_if_asked(client, tmp_path):
+    """The PNG of such a picture is only a preview: a 4K copy of it would be a worse picture than the master it stands for. The master here (2250 x 1500) is one that Make 4K WOULD take if
+    it were an ordinary picture (it needs less than a 2x enlargement), which the first assertion shows, so the rest is the master's doing and not the size's."""
+    array = random_picture(1500, 2250, 3, 16, seed=5)
+    up, _, _ = upload_master(client, tmp_path, array=array)
+    ordinary = wait_for(client, create_run(client, "a harbour", width=2048, height=1344, steps=2)["id"])["images"][0]  # (a size Make 4K takes: under a 2x enlargement)
+    assert ordinary["can_4k"] is True, "an ordinary picture of about this size is offered Make 4K"
+    mask = stage(client, mask_png())
+    run = wait_for(client, local_edit_of(client, [{"upload_id": up["upload_id"]}, {"upload_id": mask["upload_id"], "role": "mask"}])["id"])
+    assert run["status"] == "done", run
+    image = run["images"][0]
+    assert image["can_4k"] is False and image["four_k_size"] is None and image["can_enlarge"] is False and image["enlarge_size"] is None
+    for route in ("4k", "enlarge"):
+        response = client.post(f"/api/images/{image['id']}/{route}")
+        assert response.status_code in (409, 422) and "TIFF" in response.text, (route, response.status_code, response.text)
