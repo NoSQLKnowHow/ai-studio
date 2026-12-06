@@ -9,8 +9,8 @@ afterEach(cleanup);
 // ------------------------------------------------------------------ the connection (criteria 222, 223, 249)
 describe("the connection", () => {
   it("says how to set it up when there is no address, and shows no chat", async () => {
-    setup(makeApi({ status: vi.fn(async () => ({ ...STATUS, configured: false, reachable: false, model: "", message: "The Prompt builder needs an Ollama server. Set STUDIO_OLLAMA_URL and STUDIO_OLLAMA_MODEL in .env, then restart." })) }));
-    expect(await screen.findByText(/needs an Ollama server\. Set STUDIO_OLLAMA_URL and STUDIO_OLLAMA_MODEL in \.env, then restart\./)).toBeTruthy();
+    setup(makeApi({ status: vi.fn(async () => ({ ...STATUS, configured: false, reachable: false, model: "", message: "The Prompt builder needs an Ollama server. Set STUDIO_OLLAMA_URL in .env (it uses qwen4 unless STUDIO_OLLAMA_MODEL names another), then run `docker compose up -d`." })) }));
+    expect(await screen.findByText(/needs an Ollama server\. Set STUDIO_OLLAMA_URL in \.env \(it uses qwen4 unless STUDIO_OLLAMA_MODEL names another\), then run `docker compose up -d`\./)).toBeTruthy();
     expect(screen.queryByLabelText("Chat")).toBeNull();
     expect(screen.queryByRole("button", { name: "Test connection" })).toBeNull();
   });
