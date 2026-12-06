@@ -64,7 +64,7 @@ def missing_model_hint(wanted: str, installed: list[str]) -> str:
     if not installed:
         return hint
     family = wanted.split(":")[0]
-    close = [name for name in installed if name != wanted and name.split(":")[0] == family][:4]
+    close = [name for name in installed if name.split(":")[0] == family][:4]  # (`wanted` is not among them: this is only asked for a model Ollama does not list)
     if close:
         return f"{hint}. Or, if you meant one Ollama already has, set STUDIO_OLLAMA_MODEL to its name exactly as `ollama list` shows it: {', '.join(close)}."
     shown = installed[:8]
