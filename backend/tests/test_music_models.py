@@ -529,6 +529,122 @@ def test_the_exact_error_of_the_first_real_try_is_told_in_words():
     assert "model_index" not in RD.RealStableAudioMusic("x").translate_load(OSError("some other trouble"), FakeTorch).message, "any other failure is not mistaken for this one"
 
 
+# ------------------------------------------------------------------ long Stable Audio tracks: the rotary position tables stay in float32 (DESIGN.md 51.13)
+# A five-minute track turned to digital noise after about three minutes. diffusers makes Stable Audio's rotary positions with `torch.arange(length, dtype=inv_freq.dtype)`, `inv_freq` is a buffer,
+# and loading the model as float16 makes it float16: whole numbers are exact only up to 2048 and in steps of 2 above, so past that neighbouring frames get the same angle and the audio decoder
+# cannot tell them apart. These tests hold the fix with stand-ins shaped like diffusers' classes (torch is not installed where the tests run).
+import numpy as _np
+
+
+class Table:
+    """Stands in for a tensor of frequencies: a dtype, a device, values, `tolist()` and `.to(device=...)`, which keeps the dtype as torch's does."""
+
+    def __init__(self, values, dtype, device="cuda"):
+        self.values, self.dtype, self.device, self.shape = list(values), dtype, device, (len(values),)
+
+    def tolist(self):
+        return list(self.values)
+
+    def to(self, device):
+        return Table(self.values, self.dtype, device)
+
+
+def _frequencies(dim, base=10000):
+    return [1.0 / base ** (i / dim) for i in range(0, dim, 2)]
+
+
+def make_rotary(name, module="diffusers.models.transformers.x", dim=64, base=10000, half=True):
+    """A rotary class called `name` in `module`, built as diffusers' are (`Class(dim, base=10000)`, a float32 table), then loaded as half precision (the table rounded to float16 and typed so)."""
+
+    def init(self, dim, base=10000):
+        self.inv_freq = Table(_frequencies(dim, base), "float32", device="cpu")  # (a table made by a constructor starts on the CPU, as torch's does)
+
+    kind = type(name, (), {"__init__": init, "__module__": module})
+    made = kind(dim, base)
+    if half:
+        made.inv_freq = Table([float(_np.float16(v)) for v in made.inv_freq.values], "float16", device="cuda")  # (the loaded model: rounded, and on the GPU)
+    return made
+
+
+class Net:
+    def __init__(self, *modules):
+        self._modules = list(modules)
+
+    def modules(self):
+        return self._modules
+
+
+def pipe_of(**components):
+    return SimpleNamespace(components=components)
+
+
+def test_why_half_precision_positions_break_long_tracks():
+    # The cause, in numbers (numpy rounds a float16 product as a GPU does): the position of frame 2049 IS the position of frame 2048, and the fast rotary channel (frequency 1.0) turns by a
+    # whole radian per frame, so two neighbouring frames get the same angle; in float32 they differ by exactly the one radian they should.
+    assert _np.float16(2049) == _np.float16(2048) and _np.float16(2051) == _np.float16(2052)
+    assert _np.float32(2049) - _np.float32(2048) == 1.0
+    angles = lambda dtype: [float((dtype(p) * dtype(1.0))) for p in range(2040, 2060)]  # position x the fastest frequency
+    assert len(set(angles(_np.float16))) < len(set(angles(_np.float32))), "half precision merges neighbouring frames past 2048; float32 keeps every one"
+
+
+def test_the_position_tables_of_stable_audios_transformer_and_decoder_go_back_to_float32():
+    transformer, decoder = make_rotary("StableAudio3RotaryEmbedding"), make_rotary("RotaryEmbedding", "diffusers.models.autoencoders.autoencoder_same", dim=32)
+    rounded = (transformer.inv_freq.tolist(), decoder.inv_freq.tolist())
+    assert RD.keep_rotary_in_float32(pipe_of(transformer=Net(transformer), vae=Net(decoder)), FakeTorch) == 2
+    for module, dim, before in ((transformer, 64, rounded[0]), (decoder, 32, rounded[1])):
+        assert module.inv_freq.dtype == "float32" and module.inv_freq.device == "cuda", "float32, and still where the model is"
+        assert module.inv_freq.tolist() == _frequencies(dim), "the exact table from the class's own formula, not the half-precision one"
+        assert module.inv_freq.tolist() != before, "(and the rounded one was different: or this proves nothing)"
+
+
+def test_only_diffusers_own_tables_in_half_precision_are_changed():
+    text_encoder = make_rotary("T5GemmaRotaryEmbedding", "transformers.models.t5gemma.modeling_t5gemma")  # the text encoder computes its own in float32: not ours
+    other = make_rotary("SomeOtherRotary")  # a diffusers class this is not about
+    namesake = make_rotary("RotaryEmbedding", "some_other_library.layers")  # the same NAME as the decoder's, from a library that is not diffusers: its constructor is not ours to call
+    done = make_rotary("RotaryEmbedding", "diffusers.models.autoencoders.autoencoder_same", half=False)  # already float32
+    same = done.inv_freq
+    before = (text_encoder.inv_freq, other.inv_freq, namesake.inv_freq)
+    assert RD.keep_rotary_in_float32(pipe_of(text_encoder=Net(text_encoder), a=Net(other), b=Net(namesake), vae=Net(done)), FakeTorch) == 0
+    assert (text_encoder.inv_freq, other.inv_freq, namesake.inv_freq) == before and done.inv_freq is same
+
+
+def test_a_table_that_is_not_the_default_one_is_left_alone_and_said_so(caplog):
+    odd = make_rotary("StableAudio3RotaryEmbedding", base=500)  # not the base 10000 the class would recompute it with: recomputing would change the model
+    was = odd.inv_freq
+    with caplog.at_level("WARNING", logger="studio.pipelines.real_music_diffusers"):
+        assert RD.keep_rotary_in_float32(pipe_of(transformer=Net(odd)), FakeTorch) == 0
+    assert odd.inv_freq is was and "not the default one" in caplog.text
+
+
+def test_a_pipeline_without_components_or_models_is_left_alone():
+    assert RD.keep_rotary_in_float32(SimpleNamespace(), FakeTorch) == 0
+    assert RD.keep_rotary_in_float32(pipe_of(scheduler=object()), FakeTorch) == 0
+
+
+def test_loading_keeps_the_tables_in_float32_after_the_pipeline_is_on_its_device(stand_in, monkeypatch):
+    seen = []
+    monkeypatch.setattr(RD, "keep_rotary_in_float32", lambda pipe, torch: seen.append((pipe.device, torch)) or 1)
+    RD.RealStableAudioMusic("x", hub_mode="offline", device="cpu", dtype="float16").load()
+    assert seen == [("cpu", FakeTorch)], "asked once, for the pipeline that was loaded, once it is on its device (the weights' precision does not matter to it)"
+
+
+# ------------------------------------------------------------------ the precision setting, as a way out if a long track is still garbled
+def test_the_stable_audio_precision_is_a_setting_that_reaches_the_worker_and_only_its_pipeline(monkeypatch):
+    assert Settings.from_env({}).music_stable_audio_dtype == ""
+    assert Settings.from_env({"STUDIO_MUSIC_STABLE_AUDIO_DTYPE": " Float32 "}).music_stable_audio_dtype == "float32"
+    with pytest.raises(ConfigError, match="STUDIO_MUSIC_STABLE_AUDIO_DTYPE.*float16, bfloat16 or float32"):
+        Settings.from_env({"STUDIO_MUSIC_STABLE_AUDIO_DTYPE": "int8"})
+    monkeypatch.delenv("STUDIO_MUSIC_STABLE_AUDIO_DTYPE", raising=False)
+    settings = Settings.from_env({"STUDIO_MUSIC_STABLE_AUDIO_DTYPE": "float32"})
+    assert worker_env(settings, "music", STABLE)["STUDIO_MUSIC_STABLE_AUDIO_DTYPE"] == "float32"
+    assert "STUDIO_MUSIC_STABLE_AUDIO_DTYPE" not in worker_env(settings, "image"), "only a music worker is told"
+    assert RD.RealStableAudioMusic("x").dtype == "float16", "not set: the model's own default"
+    monkeypatch.setenv("STUDIO_MUSIC_STABLE_AUDIO_DTYPE", "float32")
+    assert RD.RealStableAudioMusic("x").dtype == "float32"
+    assert RD.RealStableAudioMusic("x", dtype="bfloat16").dtype == "bfloat16", "an explicit precision (a test with a tiny model) wins"
+    assert RD.RealAceStepMusic("x").dtype == "bfloat16", "ACE-Step is not affected: its own positions are made in float32"
+
+
 def test_the_factory_gives_each_model_its_own_pipeline_class_and_the_probe_says_what_is_missing(monkeypatch):
     from studio.pipelines import _real_music
     from studio.pipelines.real_music import RealMusicPipeline

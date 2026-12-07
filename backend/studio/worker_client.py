@@ -33,6 +33,7 @@ def worker_env(settings: Optional[Settings] = None, kind: str = "image", engine:
         paths.insert(0, str(settings.music_libs))
     if kind == "music" and settings is not None:
         env["STUDIO_MUSIC_ACE_INSTRUMENTAL"] = settings.music_ace_instrumental  # how ACE-Step is told "no singing" (DESIGN.md §51.4); read by its pipeline
+        env["STUDIO_MUSIC_STABLE_AUDIO_DTYPE"] = settings.music_stable_audio_dtype  # the precision Stable Audio is loaded in, "" = its default (§51.13); read by its pipeline
     if kind == "speech" and engine and settings is not None and settings.speech_libs is not None:
         paths.insert(0, str(settings.speech_libs / engine))
     env["PYTHONPATH"] = os.pathsep.join(p for p in paths if p)

@@ -52,6 +52,43 @@ def import_runtime(class_name: str, label: str) -> tuple[Any, Any]:
     return torch, pipeline_cls
 
 
+# diffusers' own rotary-position classes that build their positions from `inv_freq.dtype`: Stable Audio 3's transformer (`StableAudio3RotaryEmbedding`) and, inside its audio decoder
+# (`AutoencoderSAME`), `RotaryEmbedding`. Both are made as `Class(dim, base=10000)`.
+ROTARY_CLASSES = ("StableAudio3RotaryEmbedding", "RotaryEmbedding")
+ROTARY_TOLERANCE = 1e-2  # how far (relative) a half-precision table may be from the recomputed one and still be "the same table": rounding is under 0.4%, another base is far off
+
+
+def keep_rotary_in_float32(pipe: Any, torch: Any) -> int:
+    """Put every rotary frequency table of the pipeline's models back in float32, and return how many it changed (DESIGN.md §51.13).
+
+    Why: a rotary position embedding rotates by `position x frequency`. diffusers' Stable Audio 3 code makes the positions with `torch.arange(length, dtype=inv_freq.dtype)`, and `inv_freq` is a
+    buffer, so loading the model as float16 (what its pipeline example does) makes the positions float16 too. Half precision holds whole numbers exactly only up to 2048 and in steps of 2 above it,
+    so past position 2048 neighbouring frames get the SAME angle, and the angles of the fast channels are off by a large part of a radian long before. The transformer then cannot tell where
+    in the track it is, and, worse, the audio decoder (which has its own table and attends to its neighbours by relative position) cannot join frames: the sound turns to digital noise, from
+    the time the track passes about 2048 frames (about three minutes for this model). The tables are tiny, so they cost nothing to keep in float32, which is what the reference does.
+
+    Only diffusers' own classes of this kind are touched (others, such as the text encoder's, already compute in float32), each is recomputed by its own constructor (so by its own formula), and
+    one whose old table is not the same table to within rounding (another base) is left alone and said so."""
+    changed = 0
+    for component in (getattr(pipe, "components", None) or {}).values():
+        walk = getattr(component, "modules", None)
+        if not callable(walk):
+            continue
+        for module in walk():
+            kind = type(module)
+            old = getattr(module, "inv_freq", None)
+            if kind.__name__ not in ROTARY_CLASSES or not kind.__module__.startswith("diffusers") or old is None or old.dtype == torch.float32:
+                continue
+            fresh = kind(old.shape[0] * 2).inv_freq  # (made in float32 by the class's own formula)
+            was, now = old.tolist(), fresh.tolist()
+            if len(was) != len(now) or any(abs(a - b) > ROTARY_TOLERANCE * abs(b) for a, b in zip(was, now)):
+                log.warning("not changing the rotary table of %s: it is not the default one (base 10000)", kind.__name__)
+                continue
+            module.inv_freq = fresh.to(device=old.device)
+            changed += 1
+    return changed
+
+
 class DiffusersMusicPipeline:
     """What the two have in common: load through the hub-mode rules, generate one track with progress and Cancel, turn the answer into 16-bit PCM. A subclass says which diffusers class
     it is, how its call is made (`call`) and the rate of its audio (`rate_of`)."""
@@ -62,12 +99,13 @@ class DiffusersMusicPipeline:
     gated = False  # the files need a Hugging Face login and acceptance of the model's terms
     default_dtype = "bfloat16"  # the precision of the example on the model's own card
     music_id = ""  # the model's id in `musicmodels` (which knows whether it needs converting, and with what)
+    dtype_env = ""  # the environment variable that can name another precision for this model (the server sets it from its settings, `worker_env`); empty = none
 
     def __init__(self, model: str, hub_mode: str = "auto", device: str = "cuda", dtype: str = ""):
         self.model = model
         self.hub_mode = hub_mode
         self.device = device  # "cuda" for real; a test with a tiny model may use "cpu" (float32)
-        self.dtype = dtype or self.default_dtype
+        self.dtype = dtype or (os.environ.get(self.dtype_env, "").strip().lower() if self.dtype_env else "") or self.default_dtype
         self._pipe: Any = None
         self._torch: Any = None
 
@@ -140,6 +178,9 @@ class DiffusersMusicPipeline:
         try:
             pipe = load_with_hub_mode(fetch, self.hub_mode, self.model)
             pipe.to(self.device)
+            fixed = keep_rotary_in_float32(pipe, torch)  # (whatever the precision of the weights: DESIGN.md §51.13)
+            if fixed:
+                log.info("%s: %d rotary table(s) kept in float32", self.label, fixed)
         except Exception as exc:
             raise self.translate_load(exc, torch) from exc
         configure = getattr(pipe, "set_progress_bar_config", None)
@@ -185,6 +226,7 @@ class RealStableAudioMusic(DiffusersMusicPipeline):
 
     class_name = "StableAudio3Pipeline"
     music_id = music_models.STABLE_AUDIO
+    dtype_env = "STUDIO_MUSIC_STABLE_AUDIO_DTYPE"
     label = "Stable Audio 3.0"
     gated = True
     default_dtype = "float16"  # as the example in its diffusers pipeline and on its card: `torch_dtype=torch.float16`

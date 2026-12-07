@@ -67,6 +67,7 @@ class Settings:
     music_model_stable_audio: str = music_models.CONVERTED_STABLE_AUDIO  # Stable Audio 3.0 (DESIGN.md §51): the folder `scripts/convert_stable_audio_3.py` makes from Stability's gated files (HF_TOKEN), not a Hub id (§51.12)
     music_model_ace_step: str = "ACE-Step/acestep-v15-xl-turbo-diffusers"  # ACE-Step 1.5, the XL turbo checkpoint (8 steps); another checkpoint may be named here
     music_ace_instrumental: str = "tag"  # how ACE-Step is asked for no singing: "tag" sends the lyrics `[Instrumental]`, "empty" sends none (DESIGN.md §51.4: the Spark will say which it follows)
+    music_stable_audio_dtype: str = ""  # the precision Stable Audio 3.0 is loaded in: "" = its own default (float16), or float16, bfloat16 or float32 (DESIGN.md §51.13)
     music_default: str = "minimax-music3"  # the model the Music tab starts on and a request that names none uses (`musicmodels.ids()`)
     music_min_free_gb: Optional[float] = None  # like min_free_gb, for the music model (about 24 GB loaded)
     music_max_seconds: int = 300  # the longest `duration` a run may ask for; each model also has its own limit (MiniMax 360, Stable Audio 380, ACE-Step 600: musicmodels.py)
@@ -301,6 +302,10 @@ class Settings:
         if music_ace not in ("tag", "empty"):
             errors.append(f"STUDIO_MUSIC_ACE_INSTRUMENTAL={music_ace!r} must be tag or empty.")
             music_ace = cls.music_ace_instrumental
+        music_sa_dtype = env.get("STUDIO_MUSIC_STABLE_AUDIO_DTYPE", "").strip().lower()
+        if music_sa_dtype not in ("", "float16", "bfloat16", "float32"):
+            errors.append(f"STUDIO_MUSIC_STABLE_AUDIO_DTYPE={music_sa_dtype!r} must be float16, bfloat16 or float32 (or empty).")
+            music_sa_dtype = ""
         music_default = env.get("STUDIO_MUSIC_DEFAULT", "").strip().lower() or cls.music_default
         if music_default not in music_models.ids():
             errors.append(f"STUDIO_MUSIC_DEFAULT={music_default!r} must be one of: {', '.join(music_models.ids())}.")
@@ -392,6 +397,7 @@ class Settings:
             music_model=text("STUDIO_MUSIC_MODEL", cls.music_model),
             music_model_stable_audio=text("STUDIO_MUSIC_MODEL_STABLE_AUDIO", cls.music_model_stable_audio),
             music_model_ace_step=text("STUDIO_MUSIC_MODEL_ACE_STEP", cls.music_model_ace_step),
+            music_stable_audio_dtype=music_sa_dtype,
             music_default=music_default,
             music_ace_instrumental=music_ace,
             music_min_free_gb=optional_float("STUDIO_MUSIC_MIN_FREE_GB", 0.0),
