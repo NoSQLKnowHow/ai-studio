@@ -21,6 +21,7 @@ from vector_server_support import CONTRACT, NO_SUCH, drain, make_vector, subscri
 from test_bin import bin_it, captured, columns, sweep
 from test_housekeeping import days_ago
 
+from studio import seeds
 from studio.db import SCHEMA_VERSION, Database
 from studio.serialize import parse_ts
 
@@ -28,10 +29,14 @@ SUFFIXES = (".svg", "-layers.zip", ".png", "-source.png")  # the four files of a
 
 
 # ------------------------------------------------------------------ helpers
+# The seeds of the three versions of `three()`: the first is the seed asked for (100) and the others are far from it (DESIGN.md §57; they were 101 and 102 until 1.32).
+SEEDS = seeds.spread_seeds(100, 3)
+
+
 def three(client, **options) -> dict:
-    """A finished Vector run with three versions, seeds 100, 101 and 102."""
+    """A finished Vector run with three versions, seeds 100 and the two that follow it by the spread rule (`SEEDS`)."""
     run = make_vector(client, num_images=3, seed=100, **options)
-    assert run["status"] == "done" and [v["seed"] for v in run["vectors"]] == [100, 101, 102]
+    assert run["status"] == "done" and [v["seed"] for v in run["vectors"]] == SEEDS
     return run
 
 
@@ -92,10 +97,10 @@ def test_a_version_leaves_the_card_for_the_bin_and_everything_else_stays(vclient
     body = response.json()
     assert body["moved"] == "version" and body["run"]["id"] == run["id"]
     after = body["run"]
-    assert [v["seed"] for v in after["vectors"]] == [100, 102] and [v["idx"] for v in after["vectors"]] == [0, 2]
+    assert [v["seed"] for v in after["vectors"]] == [SEEDS[0], SEEDS[2]] and [v["idx"] for v in after["vectors"]] == [0, 2]
     assert [v["id"] for v in after["binned_vectors"]] == [victim["id"]]
     gone = after["binned_vectors"][0]
-    assert gone["seed"] == 101 and gone["deleted_at"] and gone["layer_urls"] == victim["layer_urls"]  # a version as ever, with when it went...
+    assert gone["seed"] == SEEDS[1] and gone["deleted_at"] and gone["layer_urls"] == victim["layer_urls"]  # a version as ever, with when it went...
     assert parse_ts(gone["purge_at"]) - parse_ts(gone["deleted_at"]) == timedelta(days=30)  # ...and when it will be gone for good (STUDIO_BIN_DAYS)
     assert after["deleted_at"] is None and after["status"] == "done"  # the run itself is in the history as ever
     assert {suffix: path.read_bytes() for suffix, path in files_of(vclient, run, victim).items()} == before  # nothing was touched on the disk
@@ -133,7 +138,7 @@ def test_restoring_a_version_puts_it_back_at_its_own_place(vclient):
         response = restore_version(vclient, middle["id"])
     assert response.status_code == 200
     after = response.json()
-    assert [v["seed"] for v in after["vectors"]] == [100, 101, 102] and after["binned_vectors"] == []
+    assert [v["seed"] for v in after["vectors"]] == SEEDS and after["binned_vectors"] == []
     assert [data["id"] for name, data in events if name == "run.updated"] == [run["id"]]
     assert restore_version(vclient, middle["id"]).status_code == 409 and code(restore_version(vclient, middle["id"])) == "not_in_bin"
 
@@ -198,7 +203,7 @@ def test_with_no_bin_a_version_is_refused_and_deleted_for_good(vclient_factory):
     refused = bin_version(client, victim["id"])
     assert refused.status_code == 409 and code(refused) == "bin_off" and "STUDIO_BIN_DAYS=0" in refused.json()["detail"]
     assert delete_version(client, victim["id"]).status_code == 204
-    assert [v["seed"] for v in get_run(client, run["id"])["vectors"]] == [101, 102]
+    assert [v["seed"] for v in get_run(client, run["id"])["vectors"]] == SEEDS[1:]
 
 
 def test_a_version_of_a_kept_and_filed_run_can_be_deleted_and_the_run_stays_so(vclient):
@@ -223,7 +228,7 @@ def test_delete_forever_removes_the_four_files_of_the_version_and_nothing_else(v
     assert all(exists(theirs).values())  # the others are untouched
     assert vclient.app.state.storage.vector_dir(run["id"]).is_dir()  # and so is the run's folder
     body = get_run(vclient, run["id"])
-    assert [v["seed"] for v in body["vectors"]] == [100, 102] and body["binned_vectors"] == []
+    assert [v["seed"] for v in body["vectors"]] == [SEEDS[0], SEEDS[2]] and body["binned_vectors"] == []
     assert [data["id"] for name, data in events if name == "run.updated"] == [run["id"]]
     assert vclient.get(victim["url"]).status_code == 404 and vclient.get(victim["drawing_url"]).status_code == 404
 
@@ -238,7 +243,7 @@ def test_delete_forever_does_not_mind_a_file_that_is_already_gone(vclient):
     assert bin_version(vclient, victim["id"]).status_code == 200
     assert delete_version(vclient, victim["id"]).status_code == 204
     assert not any(exists(mine).values())  # the drawing is gone too
-    assert [v["seed"] for v in get_run(vclient, run["id"])["vectors"]] == [100, 102]
+    assert [v["seed"] for v in get_run(vclient, run["id"])["vectors"]] == [SEEDS[0], SEEDS[2]]
 
 
 def test_a_present_version_can_be_deleted_for_good_directly(vclient):
@@ -246,7 +251,7 @@ def test_a_present_version_can_be_deleted_for_good_directly(vclient):
     victim = run["vectors"][0]
     assert delete_version(vclient, victim["id"]).status_code == 204
     assert not any(exists(files_of(vclient, run, victim)).values())
-    assert [v["seed"] for v in get_run(vclient, run["id"])["vectors"]] == [101, 102]
+    assert [v["seed"] for v in get_run(vclient, run["id"])["vectors"]] == SEEDS[1:]
 
 
 def test_deleting_the_last_version_for_good_deletes_the_run(vclient):
@@ -301,7 +306,7 @@ def test_empty_bin_deletes_versions_and_counts_them_with_the_other_items(vclient
     assert response.status_code == 200 and response.json() == {"deleted": 1, "pictures": 2}  # the key keeps its name; it counts every kind of item
     assert not any(exists(mine).values())
     body = get_run(vclient, staying["id"])
-    assert [v["seed"] for v in body["vectors"]] == [102] and body["binned_vectors"] == []
+    assert [v["seed"] for v in body["vectors"]] == [SEEDS[2]] and body["binned_vectors"] == []
     assert vclient.get(f"/api/runs/{leaving['id']}").status_code == 404
     assert [d["id"] for n, d in events if n == "run.deleted"] == [leaving["id"]] and [d["id"] for n, d in events if n == "run.updated"] == [staying["id"]]
     assert vclient.delete("/api/bin").json() == {"deleted": 0, "pictures": 0}

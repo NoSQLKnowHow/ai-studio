@@ -65,6 +65,7 @@
       "num_images": 1,
       "recipe": "A fox head, flat colour artwork ...",
       "seed_was_random": false,
+      "seed_spread": true,
       "negative": "gradient, shading, photograph, text, thin lines ...",
       "draw_width": 1536,
       "draw_height": 1536

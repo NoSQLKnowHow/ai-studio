@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 import pytest
 from vector_server_support import NO_SUCH, libraries_import, make_vector, vclient, vclient_factory  # noqa: F401
 
+from studio import seeds as seed_rules
 from studio import vector as V
 from studio.naming import vector_filename
 from studio.serialize import parse_ts
@@ -70,7 +71,7 @@ def test_the_svg_download_has_its_name_and_is_an_attachment(made):
 def test_each_version_is_named_by_its_own_seed(made):
     client, run, _ = made
     names = [re.search(r'filename="([^"]+)"', client.get(v["download_url"]).headers["content-disposition"]).group(1) for v in run["vectors"]]
-    assert [name.split("_")[-2] for name in names] == ["s5", "s6"] and len(set(names)) == 2
+    assert [name.split("_")[-2] for name in names] == [f"s{seed}" for seed in seed_rules.spread_seeds(5, 2)] and len(set(names)) == 2  # (s5 and s6 until 1.32, §57)
 
 
 # ------------------------------------------------------------------ the layers

@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from conftest import close, create_run, wait_for, wait_for_worker_state, hold_speech_out, hold_video_out
 
+from studio import seeds as seed_rules
 from studio import wavfile
 from studio.pipelines.fake_music import FRAMES, MAX_SECONDS, RENDER_STEPS, SAMPLE_RATE
 
@@ -116,8 +117,8 @@ def test_a_music_run_makes_a_track_you_can_play(client):
     run = wait_for(client, created["id"])
     assert run["status"] == "done" and run["images"] == [] and run["inputs"] == [] and run["lyrics"] is None
     assert run["prompt"] == "Genre: ambient. A slow piano." and run["model_id"] == "fake-music"
-    assert run["options"] == {"duration": 30, "steps": 20, "seed": 5, "seed_was_random": False, "tracks": 1,
-                              "instrumental": True, "fields": {}, "music_model": "minimax-music3"}  # (1.31: every music run says which of the models made it, §51)
+    assert run["options"] == {"duration": 30, "steps": 20, "seed": 5, "seed_was_random": False, "seed_spread": True, "tracks": 1,
+                              "instrumental": True, "fields": {}, "music_model": "minimax-music3"}  # (1.31: every music run says which of the models made it, §51; 1.32: and which rule gave its versions their seeds, §57)
     [track] = run["tracks"]
     assert track["seed"] == 5 and track["idx"] == 0 and track["sample_rate"] == SAMPLE_RATE and track["channels"] == 2
     assert track["seconds"] == MAX_SECONDS and track["url"] == f"/api/audio/{track['id']}"
@@ -146,13 +147,13 @@ def test_the_job_a_worker_gets_has_everything_it_needs(client):
     run = run_and_wait(client, steps=25, duration=45, seed=11, tracks=2)
     job = client.app.state.jobs._job_for(client.app.state.db.get_run(run["id"]))
     assert job == {"run_id": run["id"], "mode": "music", "prompt": "Genre: ambient. A slow piano.", "lyrics": "[Instrumental]",
-                   "duration": 45, "steps": 25, "seeds": [11, 12], "model_id": "fake-music"}
+                   "duration": 45, "steps": 25, "seeds": seed_rules.spread_seeds(11, 2), "model_id": "fake-music"}  # (the first is the seed asked for, the second far from it: §57)
 
 
 def test_versions_have_their_own_seeds_and_sound_different(client):
     run = run_and_wait(client, seed=100, tracks=3)
     assert run["options"]["tracks"] == 3  # what was asked for is what Reuse, Retry and the card's "3 versions" read back
-    assert [t["seed"] for t in run["tracks"]] == [100, 101, 102] and [t["idx"] for t in run["tracks"]] == [0, 1, 2]
+    assert [t["seed"] for t in run["tracks"]] == seed_rules.spread_seeds(100, 3) and [t["idx"] for t in run["tracks"]] == [0, 1, 2]  # (they were 100, 101, 102 until 1.32, §57)
     sounds = {frames_of(audio_bytes(client, t)) for t in run["tracks"]}
     assert len(sounds) == 3
 

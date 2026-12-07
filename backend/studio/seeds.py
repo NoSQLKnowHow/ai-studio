@@ -18,8 +18,8 @@ It is a pure function of the base seed and the place: the same words, settings a
 **Because of that, the rule is part of every recorded run's recipe and must never change under it:** a run made with this rule records `seed_spread: true`, a run made before the rule
 existed has no such record and keeps `sequential_seeds`, and `tests/test_seeds.py` pins exact values so that a change of the mixing cannot go unnoticed.
 
-Only the Images tab (Generate and Edit) uses it. A music run's versions and a vector run's drawings go on using `sequential_seeds` (the person did not ask for them to change, and
-their cards and tests say "seeds 10-12").
+The Images tab (Generate and Edit) got it first, on request; the Music tab's versions and the Vector tab's drawings followed, on request, with the same rule and the same record. A Video run
+has one seed and is not concerned. `sequential_seeds` is what a run made before the rule was made with, and is still what it is repeated with.
 """
 from __future__ import annotations
 

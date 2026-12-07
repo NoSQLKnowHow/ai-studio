@@ -8,7 +8,8 @@ picture keeps the seed asked for and the others are far from it and from each ot
 * the exact values for a few bases (**pinned**): a recorded run is reproduced by Retry and Regenerate larger from its base seed and the rule alone, so a change of the mixing would quietly
   make every such repeat a different set of pictures. If one of these fails because the mixing was changed on purpose, that change needs a NEW rule recorded under a new name, not an edit;
 * what the server does with it: the pictures of a new run have these seeds, the run says so (`seed_spread`), a run that is asked to repeat an older one exactly (`seed_spread: false`)
-  and a run stored before the rule existed (no record) keep `seed`, `seed + 1`, ..., and the other kinds of run (music, vector, video) neither accept the option nor change.
+  and a run stored before the rule existed (no record) keep `seed`, `seed + 1`, ...;
+* the same for the versions of a music run and the drawings of a vector run (asked for afterwards, DESIGN.md section 57), and a video run, which has one seed, refuses the option.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import sqlite3
 
 import pytest
 from conftest import create_edit, create_run, image_bytes, stage, wait_for
+from vector_server_support import create_vector, libraries_import, make_vector, vclient, vclient_factory  # noqa: F401  (fixtures, imported by name)
 
 from studio import seeds as S
 
@@ -181,15 +183,11 @@ def test_a_run_stored_before_the_rule_existed_keeps_its_old_seeds_even_if_it_is_
     assert "seed_spread" not in client.get(f"/api/runs/{run['id']}").json()["options"]  # the page reads a missing record as the old rule
 
 
-@pytest.mark.parametrize("body", [
-    {"mode": "music", "prompt": "Genre: ambient. A slow piano.", "options": {"duration": 30, "seed_spread": True}},
-    {"mode": "vector", "prompt": "a fox", "options": {"seed_spread": False}},
-    {"mode": "video", "prompt": "a fox runs", "options": {"seed_spread": True}},
-])
-def test_the_other_kinds_of_run_do_not_take_the_option(client, body):
-    response = client.post("/api/runs", json=body)
+def test_a_video_run_does_not_take_the_option(client):
+    """A clip has one seed, so there is nothing to spread."""
+    response = client.post("/api/runs", json={"mode": "video", "prompt": "a fox runs", "options": {"seed_spread": True}})
     assert response.status_code == 422, response.text
-    assert ["options", "seed_spread"] in [e["loc"][-2:] for e in response.json()["detail"]]
+    assert any(e["loc"][-2:] == ["options", "seed_spread"] and "one seed" in e["msg"] for e in response.json()["detail"])
 
 
 def test_a_non_boolean_option_is_refused(client):
@@ -197,9 +195,67 @@ def test_a_non_boolean_option_is_refused(client):
     assert response.status_code == 422
 
 
-def test_music_versions_still_have_neighbouring_seeds(client):
-    """Only the Images tab changed: a track's versions are still `seed`, `seed + 1`, ... (their cards say "seeds 10-12")."""
-    response = client.post("/api/runs", json={"mode": "music", "prompt": "Genre: ambient. A slow piano.", "options": {"duration": 30, "seed": 10, "tracks": 3}})
+# ------------------------------------------------------------------------------------------------------------------------ music versions
+def create_music(client, **options):
+    body = {"mode": "music", "prompt": "Genre: ambient. A slow piano.", "options": {"duration": 30, **options}}
+    response = client.post("/api/runs", json=body)
     assert response.status_code == 201, response.text
-    job = client.app.state.jobs._job_for(client.app.state.db.get_run(response.json()["id"]))
-    assert job["seeds"] == [10, 11, 12]
+    return response.json()
+
+
+def job_seeds(client, run) -> list[int]:
+    """The seeds the worker is sent for a run (what `_job_for` builds from the stored row)."""
+    return client.app.state.jobs._job_for(client.app.state.db.get_run(run["id"]))["seeds"]
+
+
+def test_the_versions_of_a_music_run_have_spread_seeds_and_the_run_says_so(client):
+    """The Music tab followed the Images tab on request: the first version has the seed asked for, the others are far from it and from each other."""
+    run = create_music(client, seed=10, tracks=3)
+    assert run["options"]["seed_spread"] is True and run["options"]["tracks"] == 3
+    done = wait_for(client, run["id"])
+    assert done["status"] == "done"
+    assert [track["seed"] for track in done["tracks"]] == S.spread_seeds(10, 3) and job_seeds(client, run) == S.spread_seeds(10, 3)
+    assert min(gaps(S.spread_seeds(10, 3))) >= S.MIN_GAP
+
+
+def test_music_asked_for_the_old_rule_gets_it_and_a_stored_older_run_keeps_it(client_factory, tmp_path):
+    client = client_factory(quiet=True)
+    older = create_music(client, seed=10, tracks=3, seed_spread=False)  # what Retry sends for a run made before the rule
+    assert older["options"]["seed_spread"] is False and job_seeds(client, older) == [10, 11, 12]
+    run = create_music(client, seed=10, tracks=3)
+    wait_for(client, run["id"])
+    with sqlite3.connect(tmp_path / "data" / "studio.sqlite") as db:  # and a run stored before the rule has no record at all
+        stored = json.loads(db.execute("SELECT options_json FROM runs WHERE id=?", (run["id"],)).fetchone()[0])
+        assert stored.pop("seed_spread") is True
+        db.execute("UPDATE runs SET options_json=? WHERE id=?", (json.dumps(stored), run["id"]))
+    assert job_seeds(client, run) == [10, 11, 12]
+
+
+def test_one_track_is_the_seed_asked_for_under_either_rule(client):
+    assert job_seeds(client, create_music(client, seed=77, tracks=1)) == [77]
+
+
+# ------------------------------------------------------------------------------------------------------------------------ vector drawings
+def test_the_drawings_of_a_vector_run_have_spread_seeds_and_the_run_says_so(vclient):
+    run = make_vector(vclient, "a fox head", seed=100, num_images=3)
+    assert run["status"] == "done" and run["options"]["seed_spread"] is True
+    assert [v["seed"] for v in run["vectors"]] == S.spread_seeds(100, 3) and run["vectors"][0]["seed"] == 100
+    assert min(gaps([v["seed"] for v in run["vectors"]])) >= S.MIN_GAP
+
+
+def test_vector_asked_for_the_old_rule_gets_it_and_a_stored_older_run_keeps_it(vclient_factory, tmp_path):
+    client = vclient_factory()
+    older = make_vector(client, "a fox head", seed=100, num_images=3, seed_spread=False)
+    assert older["options"]["seed_spread"] is False and [v["seed"] for v in older["vectors"]] == [100, 101, 102]
+    run = make_vector(client, "a fox head", seed=100, num_images=3)
+    with sqlite3.connect(tmp_path / "data" / "studio.sqlite") as db:
+        stored = json.loads(db.execute("SELECT options_json FROM runs WHERE id=?", (run["id"],)).fetchone()[0])
+        assert stored.pop("seed_spread") is True
+        db.execute("UPDATE runs SET options_json=? WHERE id=?", (json.dumps(stored), run["id"]))
+    assert job_seeds(client, run) == [100, 101, 102]
+
+
+def test_a_vector_run_with_a_random_seed_has_the_first_drawing_at_the_seed_the_run_records(vclient):
+    run = make_vector(vclient, "a fox head", num_images=3)
+    assert run["options"]["seed_was_random"] is True
+    assert [v["seed"] for v in run["vectors"]] == S.spread_seeds(run["options"]["seed"], 3)

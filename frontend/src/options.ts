@@ -3,6 +3,7 @@
 // only ever reset that one field to its default, never break the page.
 
 import { capsForModel, chosenModel, OWN_MODEL } from "./imagemodels";
+import { olderSeedRule } from "./seedrule";
 import type { Capabilities, CreateRunBody, FullSize, ImageMode, ImageRun, InputRef, LocalEdit, Mode, Range, WithVariation } from "./types";
 
 export const OPTIONS_KEY = "studio.options.v1";
@@ -417,7 +418,7 @@ export function largerRequest(run: ImageRun, image?: { seed: number }): CreateRu
 /** Whether a run's pictures got their seeds by the rule of before 1.32 (`seed`, `seed + 1`, ...) and there are several of them (DESIGN.md §57): then a repeat that must be the same pictures (Retry,
  *  Regenerate larger) asks the server for that rule again with `seed_spread: false`. One picture is the same under both rules, so nothing is sent for it and the request is what it always was. */
 function olderSeeds(options: ImageRun["options"]): boolean {
-  return options.num_images > 1 && options.seed_spread !== true;
+  return olderSeedRule(options.num_images, options.seed_spread);
 }
 
 /** The preset and scale that give exactly this size, preferring 100%, so "1:1 at 50%" comes back as that. */

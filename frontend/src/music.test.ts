@@ -247,10 +247,27 @@ describe("the request", () => {
   });
 
   it("retry sends the same thing again, the same seed included", () => {
-    const run = makeMusicRun({ prompt: "P", lyrics: "[Verse]\nla", options: { duration: 45, steps: 20, seed: 321, seed_was_random: true, tracks: 3, instrumental: false, fields: { genre: "pop" } } });
+    const run = makeMusicRun({ prompt: "P", lyrics: "[Verse]\nla", options: { duration: 45, steps: 20, seed: 321, seed_was_random: true, seed_spread: true, tracks: 3, instrumental: false, fields: { genre: "pop" } } });
     expect(musicRetryRequest(run)).toEqual({ mode: "music", prompt: "P", lyrics: "[Verse]\nla", options: { music_model: "minimax-music3", duration: 45, tracks: 3, steps: 20, seed: 321, fields: { genre: "pop" } } });
     const instrumental = makeMusicRun({ lyrics: null });
     expect("lyrics" in musicRetryRequest(instrumental)).toBe(false);
+  });
+
+  // DESIGN.md §57: the versions of a run made since 1.32 have seeds far apart; those of a run made before were `seed`, `seed + 1`, ... A retry must make the same versions, so it asks for the older
+  // rule when the run was made with it and has several versions; a single version is the same under both and the request stays what it always was.
+  it("retry of a run made before 1.32 with several versions asks for the older seeds; of a newer run or of one version, nothing extra", () => {
+    const base = makeMusicRun().options;
+    expect(musicRetryRequest(makeMusicRun({ options: { ...base, tracks: 3 } })).options.seed_spread).toBe(false); // (its record has no `seed_spread`)
+    expect(musicRetryRequest(makeMusicRun({ options: { ...base, tracks: 3, seed_spread: false } })).options.seed_spread).toBe(false); // a repeat that was itself a repeat goes on asking
+    expect(musicRetryRequest(makeMusicRun({ options: { ...base, tracks: 3, seed_spread: true } })).options).not.toHaveProperty("seed_spread");
+    expect(musicRetryRequest(makeMusicRun({ options: { ...base, tracks: 1 } })).options).not.toHaveProperty("seed_spread");
+  });
+
+  it("says the seeds of its versions as a range only when they are one", () => {
+    const base = makeMusicRun().options;
+    expect(musicSeedText(makeMusicRun({ options: { ...base, seed: 10, tracks: 3 } }))).toBe("seeds 10–12"); // made before 1.32: they really are 10, 11 and 12
+    expect(musicSeedText(makeMusicRun({ options: { ...base, seed: 10, tracks: 3, seed_spread: true } }))).toBe("seed 10 and 2 others"); // since: far apart, not a range
+    expect(musicSeedText(makeMusicRun({ options: { ...base, seed: 10, tracks: 1, seed_spread: true } }))).toBe("seed 10");
   });
 });
 

@@ -273,7 +273,7 @@ test("length: the chips set it, the box checks it, and what is sent is what is s
   expect((await sent).postDataJSON().options.duration).toBe(90);
 });
 
-test("versions: two tracks, each with its player, on consecutive seeds", async ({ page }) => {
+test("versions: two tracks, each with its player, on seeds far from each other (DESIGN.md §57)", async ({ page }) => {
   await openMusic(page);
   const genre = unique("ambient");
   await form(page).getByRole("radio", { name: "2" }).click();
@@ -283,9 +283,9 @@ test("versions: two tracks, each with its player, on consecutive seeds", async (
   await expect(c.locator("audio")).toHaveCount(2);
   await expect(c.locator(".track-name")).toHaveText([/^Version 1 of 2 · /, /^Version 2 of 2 · /]);
   const seeds = (await c.locator(".track-seed").allTextContents()).map((t) => Number(t.replace("seed ", "")));
-  expect(seeds[1]).toBe(seeds[0] + 1);
+  expect(Math.abs(seeds[1] - seeds[0])).toBeGreaterThan(4_000_000); // not the next number (they were one after the other until 1.32): the first is the seed asked for, the other is far from it
   await expect(c.locator(".run-meta")).toContainText(`2 versions`);
-  await expect(c.locator(".run-meta")).toContainText(`seeds ${seeds[0]}–${seeds[1]}`);
+  await expect(c.locator(".run-meta")).toContainText(`seed ${seeds[0]} and 1 other`); // and the card does not call them a range
 });
 
 test("only one track plays at a time", async ({ page }) => {

@@ -15,6 +15,7 @@ import pytest
 from conftest import create_run, wait_for
 from vector_server_support import CONTRACT, create_vector, problems, vector_body
 
+from studio import seeds as seed_rules
 from studio import vector as V
 from studio.config import Settings
 from studio.runspec import RunCreate, RunRequestError, resolve_run
@@ -52,7 +53,7 @@ def test_every_option_has_its_default(client):
     assert options == {
         "colours": 2, "palette": [], "kind": "silhouette", "width_mm": 100.0, "height_mm": 100.0, "layers_by": "colour", "arrangement": "side_by_side",
         "stack_order": "area_desc", "bleed_mm": 0.5, "min_feature_mm": 0.5, "kerf_mm": 0.0, "thin_lines": "thicken", "steps": 40, "seed": options["seed"], "num_images": 1, "recipe": recipe.positive,
-        "seed_was_random": True, "negative": recipe.negative, "draw_width": 1536, "draw_height": 1536}
+        "seed_was_random": True, "seed_spread": True, "negative": recipe.negative, "draw_width": 1536, "draw_height": 1536}
     assert 0 <= options["seed"] <= 2**32 - 1
 
 
@@ -63,7 +64,7 @@ def test_a_vector_run_is_an_image_run_for_the_worker_with_the_studios_own_words_
     assert run.effective_prompt == recipe.positive and run.negative_prompt == recipe.negative  # what the model is sent
     assert run.cfg_scale == V.RECIPE_CFG_SCALE == 4.0  # guidance is always sent: without it the negative text counts for nothing
     assert (run.width, run.height) == (1536, 1536) and run.transparent is False and run.inputs == ()
-    assert run.seeds == [9, 10, 11] and run.num_images == 3 and run.steps == 40
+    assert run.seeds == seed_rules.spread_seeds(9, 3) and run.num_images == 3 and run.steps == 40  # (§57: they were 9, 10, 11 until 1.32)
 
 
 def test_the_options_are_the_ones_sent_and_the_snapshot_is_the_contracts_run_options():
@@ -311,17 +312,27 @@ def test_a_long_idea_is_fine_when_the_page_edited_the_words_down():
 
 
 # ------------------------------------------------------------------ the seeds
-def test_the_seeds_are_the_seed_and_the_ones_after_it():
-    assert resolve(seed=100, num_images=4).seeds == [100, 101, 102, 103]
+def test_the_seeds_are_the_seed_and_ones_far_from_it_and_from_each_other():
+    """DESIGN.md §57: the first drawing has the seed asked for and the others are far from it (they were 101, 102, 103 until 1.32)."""
+    run = resolve(seed=100, num_images=4)
+    assert run.seed_spread is True and run.seeds == seed_rules.spread_seeds(100, 4) and run.seeds[0] == 100
     assert resolve(seed=0, num_images=1).seeds == [0]
 
 
+def test_a_repeat_of_an_older_run_asks_for_the_older_rule_and_gets_it():
+    older = resolve(seed=100, num_images=4, seed_spread=False)
+    assert older.seed_spread is False and older.seeds == [100, 101, 102, 103] and older.options_snapshot()["seed_spread"] is False
+
+
 def test_a_random_seed_leaves_room_for_every_version_under_the_limit():
-    """The most a random seed can be is the one that makes the last version's seed the very largest allowed."""
+    """The most a random seed can be is the one that makes the last version's seed the very largest allowed (the older rule, `seed + 1`, ..., needs that room); and with the rule since
+    1.32 every seed is a real one whatever the first is, the first being the random seed itself (DESIGN.md §57)."""
     for versions in (1, 2, 4):
         with mock.patch("secrets.randbelow", side_effect=lambda n: n - 1):  # the top of whatever range it is asked for
             run = resolve(num_images=versions)
-        assert run.seed_was_random and run.seeds[-1] == 2**32 - 1, versions
+            older = resolve(num_images=versions, seed_spread=False)
+        assert run.seed_was_random and run.seeds[0] == run.seed and all(0 <= seed <= 2**32 - 1 for seed in run.seeds), versions
+        assert older.seeds[-1] == 2**32 - 1, versions
         with mock.patch("secrets.randbelow", side_effect=lambda n: 0):
             assert resolve(num_images=versions).seed == 0
 

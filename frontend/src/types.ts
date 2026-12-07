@@ -260,6 +260,7 @@ export interface MusicOptionsSnapshot {
   steps: number;
   seed: number;
   seed_was_random: boolean;
+  seed_spread?: boolean; // which rule gave the versions their seeds (DESIGN.md §57): true = the first has the seed above, the others are far from it; false or ABSENT = `seed`, `seed + 1`, ... (every run made before 1.32)
   tracks: number;
   instrumental: boolean;
   fields: Record<string, string>;
@@ -315,6 +316,7 @@ export interface VectorOptionsSnapshot {
   num_images: number; // the versions
   recipe: string; // the words that were sent to the model: the page's edited text, or what the server built
   seed_was_random: boolean;
+  seed_spread?: boolean; // which rule gave the drawings their seeds (DESIGN.md §57): true = the first has the seed above, the others are far from it; false or ABSENT = `seed`, `seed + 1`, ... (every run made before 1.32)
   negative: string; // the fixed negative text
   draw_width: number; // the size of the picture the model drew, in pixels
   draw_height: number;
@@ -917,6 +919,7 @@ export interface CreateMusicBody {
     steps: number;
     seed: number | null;
     fields: Record<string, string>;
+    seed_spread?: boolean; // absent = the spread rule of 1.32 (DESIGN.md §57); false only to repeat a run made before it exactly, with its consecutive seeds
   };
 }
 
@@ -941,6 +944,7 @@ export interface CreateVectorBody {
     seed: number | null;
     num_images: number;
     recipe: string | null;
+    seed_spread?: boolean; // absent = the spread rule of 1.32 (DESIGN.md §57); false only to repeat a run made before it exactly. (Not one of the contract's `create_request` keys: it is sent only for that repeat)
   };
 }
 

@@ -2,6 +2,7 @@
 // and the words on a track card. Pure functions, so every rule is tested without a browser.
 
 import type { KeyValueStore } from "./options";
+import { olderSeedRule, seedsText } from "./seedrule";
 import type { Capabilities, CreateMusicBody, MusicModelInfo, MusicRun, Progress, Range, WorkerStatus } from "./types";
 
 export const MUSIC_FORM_KEY = "studio.music.v1";
@@ -316,7 +317,10 @@ export function musicRetryRequest(run: MusicRun): CreateMusicBody {
     mode: "music",
     prompt: run.prompt,
     ...(run.lyrics ? { lyrics: run.lyrics } : {}),
-    options: { music_model: run.options.music_model ?? MINIMAX_ID, duration: run.options.duration, tracks: run.options.tracks, steps: run.options.steps, seed: run.options.seed, fields: run.options.fields },
+    options: {
+      music_model: run.options.music_model ?? MINIMAX_ID, duration: run.options.duration, tracks: run.options.tracks, steps: run.options.steps, seed: run.options.seed, fields: run.options.fields,
+      ...(olderSeedRule(run.options.tracks, run.options.seed_spread) ? { seed_spread: false } : {}), // a run made before 1.32 with several versions gets its consecutive seeds again (DESIGN.md §57)
+    },
   };
 }
 
@@ -382,9 +386,10 @@ export function musicTitle(run: MusicRun): string {
   return clean(pick || run.prompt.replace(/^Global Metadata\s*/, "")).slice(0, 80);
 }
 
+/** The seeds of a run's versions as the card says them (DESIGN.md §57): "seed 10 and 2 others" since 1.32, "seeds 10–12" for a run made before. */
 export function musicSeedText(run: MusicRun): string {
-  const { seed, tracks } = run.options;
-  return tracks > 1 ? `seeds ${seed}–${seed + tracks - 1}` : `seed ${seed}`;
+  const { seed, tracks, seed_spread } = run.options;
+  return seedsText(seed, tracks, seed_spread);
 }
 
 /** The one line of settings under a track card's description: the model first (DESIGN.md §51), then the length (an upper bound for a model that may end sooner, the length itself for one that makes

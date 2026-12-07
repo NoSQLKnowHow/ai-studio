@@ -145,9 +145,9 @@ describe("the types match the contract file", () => {
     same(run, c.run);
     const options: Record<keyof VectorOptionsSnapshot, true> = {
       colours: true, palette: true, kind: true, width_mm: true, height_mm: true, layers_by: true, arrangement: true, stack_order: true, bleed_mm: true, min_feature_mm: true, kerf_mm: true, thin_lines: true,
-      steps: true, seed: true, num_images: true, recipe: true, seed_was_random: true, negative: true, draw_width: true, draw_height: true,
+      steps: true, seed: true, num_images: true, recipe: true, seed_was_random: true, seed_spread: true, negative: true, draw_width: true, draw_height: true,
     };
-    same(options, c.run.options);
+    same(options, c.run.options); // (`seed_spread`, DESIGN.md §57, is in what a run records; the contract's run has it)
     const item: Record<keyof VectorItem, true> = {
       id: true, idx: true, seed: true, width_mm: true, height_mm: true, colours: true, layers: true, bytes: true, check: true, url: true, download_url: true,
       zip_url: true, png_url: true, png_download_url: true, preview_url: true, drawing_url: true, drawing_download_url: true, layer_urls: true,
@@ -167,7 +167,8 @@ describe("the types match the contract file", () => {
   it("the request, the recipe and the capabilities", () => {
     const body: Record<keyof CreateVectorBody, true> = { mode: true, prompt: true, options: true };
     same(body, c.create_request);
-    const options: Record<keyof CreateVectorBody["options"], true> = {
+    // The request has exactly the contract's keys except ONE: `seed_spread` (DESIGN.md §57) is optional and is sent only to repeat a run made before 1.32 exactly, so a first request has not got it.
+    const options: Record<Exclude<keyof CreateVectorBody["options"], "seed_spread">, true> = {
       colours: true, palette: true, kind: true, width_mm: true, height_mm: true, layers_by: true, arrangement: true, stack_order: true, bleed_mm: true, min_feature_mm: true,
       kerf_mm: true, steps: true, seed: true, num_images: true, recipe: true,
     };
@@ -739,10 +740,21 @@ describe("the words on a card", () => {
     expect(vectorMeta(run, null)).toEqual(["100 × 100 mm", "4 colours", "flat colour art", "layers by colour, side by side", "seed 1234"]);
     expect(vectorMeta(run, "8s").at(-1)).toBe("8s");
     const shape = makeVectorRun({ options: { ...run.options, layers_by: "shape", arrangement: "stacked", num_images: 3, width_mm: 600, height_mm: 307.5 } });
-    expect(vectorMeta(shape, null)).toEqual(["600 × 307.5 mm", "4 colours", "flat colour art", "layers by shape", "seeds 1234–1236"]);
+    expect(vectorMeta(shape, null)).toEqual(["600 × 307.5 mm", "4 colours", "flat colour art", "layers by shape", "seed 1234 and 2 others"]); // (the contract's run is one made since 1.32, §57)
     expect(vectorMeta(makeVectorRun({ options: { ...run.options, arrangement: "stacked" } }), null)[3]).toBe("layers by colour, stacked (depth)");
     expect(vectorSeedText(run)).toBe("seed 1234");
-    expect(vectorSeedText(makeVectorRun({ options: { ...run.options, num_images: 2 } }))).toBe("seeds 1234–1235"); // two versions are already a range
+    expect(vectorSeedText(makeVectorRun({ options: { ...run.options, num_images: 2 } }))).toBe("seed 1234 and 1 other"); // two versions are already several
+    const { seed_spread: _spread, ...older } = run.options; // a run made before 1.32 has no record of the rule: its versions are 1234, 1235, 1236
+    expect(vectorSeedText(makeVectorRun({ options: { ...older, num_images: 3 } }))).toBe("seeds 1234–1236");
+  });
+
+  // DESIGN.md §57, as for pictures and tracks: a retry of a run made before 1.32 with several versions asks for the older seeds so that it makes the same drawings.
+  it("retry of an older run of several versions asks for the older seeds; of a newer run or of one version, nothing extra", () => {
+    const { seed_spread: _spread, ...older } = makeVectorRun().options;
+    expect(vectorRetryRequest(makeVectorRun({ options: { ...older, num_images: 3 } })).options.seed_spread).toBe(false);
+    expect(vectorRetryRequest(makeVectorRun({ options: { ...older, num_images: 3, seed_spread: false } })).options.seed_spread).toBe(false);
+    expect(vectorRetryRequest(makeVectorRun({ options: { ...older, num_images: 3, seed_spread: true } })).options).not.toHaveProperty("seed_spread");
+    expect(vectorRetryRequest(makeVectorRun({ options: { ...older, num_images: 1 } })).options).not.toHaveProperty("seed_spread");
   });
 
   it("shortens a long prompt for the card's accessible name", () => {

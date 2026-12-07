@@ -269,7 +269,7 @@ describe("a Vector run with several versions (DESIGN.md §35.2)", () => {
     expect(Array.from(card().querySelectorAll("button.vector-thumb img")).map((img) => img.getAttribute("src"))).toEqual([run.vectors[0].preview_url, run.vectors[1].preview_url]);
     expect(card().querySelectorAll(".vector-item, .vector-lone, table, [data-vector-colours], [data-vector-feature]")).toHaveLength(0);
     for (const action of ["download-svg", "download-zip", "copy-svg", "download-png"]) expect(card().querySelectorAll(`[data-action="${action}"]`), action).toHaveLength(0);
-    expect(card().querySelector(".run-meta")?.textContent).toContain("seeds 100–102");
+    expect(card().querySelector(".run-meta")?.textContent).toContain("seed 100 and 2 others"); // (a run made since 1.32: far apart, not a range, DESIGN.md §57)
   });
 
   it("names each preview by its place among the versions the run has now, and shows that place in its corner", () => {
@@ -354,7 +354,7 @@ describe("a Vector run of exactly two versions", () => {
     const two = makeVectorRun({ options, vectors: [makeVectorItem(0), makeVectorItem(1, { id: "other00000000000000000000000000" })] });
     render(<VectorCard {...cardProps(two)} />);
     expect(byAction("download-more")).not.toBeNull();
-    expect(card().querySelector(".run-meta")?.textContent).toContain("seeds 1234–1235");
+    expect(card().querySelector(".run-meta")?.textContent).toContain("seed 1234 and 1 other");
   });
 });
 

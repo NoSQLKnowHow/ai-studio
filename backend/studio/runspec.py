@@ -67,8 +67,9 @@ class RunOptions(BaseModel):
     local_edit: Optional[LocalEditOptions] = None  # Edit only: change only the region the mask input marks (DESIGN.md §48)
     image_model: Optional[str] = None  # Generate only: which image model (`imagemodels`); absent = the studio's own, Qwen-Image 2.1 (DESIGN.md §52)
     look_id: Optional[str] = None  # Generate and Edit: a saved look whose words are added to the prompt (DESIGN.md §53); the run records which
-    # Generate and Edit: how the run's pictures get their seeds (DESIGN.md §57). None or true = the spread rule of 1.32 (the first picture has the seed asked for, the others seeds far from it
-    # and from each other); false = the older rule, `seed`, `seed + 1`, ... which the page asks for only when it repeats a run made before 1.32 exactly (Retry, Regenerate larger).
+    # Generate, Edit, Music and Vector: how the run's pictures, tracks or drawings get their seeds (DESIGN.md §57). None or true = the spread rule of 1.32 (the first has the seed asked for, the
+    # others seeds far from it and from each other); false = the older rule, `seed`, `seed + 1`, ... which the page asks for only when it repeats a run made before 1.32 exactly (Retry,
+    # Regenerate larger). Not for Video: a clip has one seed.
     seed_spread: Optional[bool] = None
     draft: bool = False  # a small, quick try of the prompt (DESIGN.md §22.2): limited by the server, runs ahead of the queue
     full: Optional[FullSize] = None  # Generate only: the size and steps this run stands in for (DESIGN.md §23.1)
@@ -184,7 +185,7 @@ class ResolvedRun:
     local_edit: Optional[LocalEditOptions] = None  # Edit: only the region the mask marks changes (§48); `effective_prompt` then has the hint for the model
     look: Optional[dict[str, str]] = None  # Generate and Edit: the look the run was made in, `{"id", "name"}` (DESIGN.md §53); its words are already in `effective_prompt`
     image_model: str = ""  # Generate: the id of the image model when it is not the studio's own, "" for Qwen-Image 2.1 (§52): every run made before 1.32, and every run that names none, is ""
-    seed_spread: bool = False  # Generate and Edit: the pictures' seeds follow the spread rule (§57); False for every other kind of run, whose versions go on being `seed`, `seed + 1`, ...
+    seed_spread: bool = False  # Generate, Edit, Music and Vector: the seeds of the pictures, tracks or drawings follow the spread rule (§57); False for a Video run, which has one seed
     lyrics: Optional[str] = None  # Music: what the user wrote, None for an instrumental track
     duration: Optional[int] = None  # Music: seconds, an upper bound
     fields: Optional[dict[str, str]] = None  # Music: the page's fields, for Reuse
@@ -229,6 +230,7 @@ class ResolvedRun:
                 "num_images": self.num_images,
                 "recipe": self.effective_prompt,  # what was sent, whether the page edited it or the server built it
                 "seed_was_random": self.seed_was_random,
+                "seed_spread": self.seed_spread,  # which rule gave the drawings their seeds (§57): a run made before 1.32 has no such record, and is read as False
                 "negative": self.negative_prompt,
                 "draw_width": self.width,
                 "draw_height": self.height,
@@ -242,6 +244,7 @@ class ResolvedRun:
                 "steps": self.steps,
                 "seed": self.seed,
                 "seed_was_random": self.seed_was_random,
+                "seed_spread": self.seed_spread,  # which rule gave the versions their seeds (§57): a run made before 1.32 has no such record, and is read as False
                 "tracks": self.num_images,
                 "instrumental": self.instrumental,
                 "fields": self.fields or {},
@@ -287,7 +290,7 @@ def _vector_only_errors(sent: set[str]) -> list[tuple[tuple[Any, ...], str]]:
 _MUSIC_FIELD_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 # Options that mean something for a picture and nothing for a track: sending one is a mistake the page should hear about.
 _NOT_FOR_MUSIC = ("width", "height", "num_images", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "local_edit",
-                  "draft", "full", "image_model", "look_id", "seed_spread")
+                  "draft", "full", "image_model", "look_id")
 
 
 def _resolve_music(req: RunCreate, settings: Settings) -> ResolvedRun:
@@ -359,13 +362,14 @@ def _resolve_music(req: RunCreate, settings: Settings) -> ResolvedRun:
         mode="music", prompt=description, effective_prompt=description, negative_prompt=None, width=None, height=None,
         steps=steps, seed=seed, seed_was_random=seed_was_random, num_images=tracks, cfg_scale=None, transparent=False,
         lyrics=lyrics, duration=duration, fields=dict(fields) if fields else None, music_model=model.id,
+        seed_spread=opts.seed_spread is not False,  # asked for or not mentioned: the spread rule; only an exact repeat of an older run says False (§57)
     )
 
 
 # Options that mean something for a picture or a track and nothing for a Vector run (DESIGN.md §31.12.5): its size is in millimetres, its guidance and
 # negative text are the studio's own, and the rest belong to Generate, Edit and Music.
 _NOT_FOR_VECTOR = ("width", "height", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "local_edit", "draft", "full", "duration", "tracks",
-                   "fields", "image_model", "look_id", "seed_spread")
+                   "fields", "image_model", "look_id")
 
 
 def _built_recipe(idea: str, options: V.VectorOptions, *, check_length: bool) -> V.Recipe:
@@ -476,7 +480,7 @@ def _resolve_vector(req: RunCreate, settings: Settings) -> ResolvedRun:
     return ResolvedRun(
         mode="vector", prompt=idea, effective_prompt=positive, negative_prompt=built.negative, width=draw_width, height=draw_height,
         steps=opts.steps, seed=seed, seed_was_random=seed_was_random, num_images=opts.num_images, cfg_scale=V.RECIPE_CFG_SCALE, transparent=False,
-        vector=chosen,
+        vector=chosen, seed_spread=opts.seed_spread is not False,  # (§57, as for pictures)
     )
 
 
@@ -543,7 +547,7 @@ def _resolve_video(req: RunCreate, settings: Settings) -> ResolvedRun:
         if name in req.options.model_fields_set:
             errors.append((("options", name), "Only used for Generate.", "value_error"))
     if "seed_spread" in req.options.model_fields_set:
-        errors.append((("options", "seed_spread"), "Only used for pictures.", "value_error"))
+        errors.append((("options", "seed_spread"), "Not used for video: a clip has one seed.", "value_error"))
     if errors or spec is None:
         raise RunRequestError(errors)
     return ResolvedRun(

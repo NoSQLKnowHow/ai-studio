@@ -1347,14 +1347,14 @@ test("the card's details: the kind, the versions in order and named, a long prom
   await expect(c.locator(".run-expiry")).toContainText(/Will be deleted in \d+ days?\. Press Keep to save it\./);
   await c.getByRole("button", { name: "Keep" }).click();
   await expect(c.locator(".run-expiry")).toHaveCount(0); // kept: it will not go
-  await expect(c.locator(".run-meta")).toHaveText(/^60 × 40 mm · 3 colours · line art · layers by colour, side by side · seeds 7–8 · (\d+m )?\d+s$/);
+  await expect(c.locator(".run-meta")).toHaveText(/^60 × 40 mm · 3 colours · line art · layers by colour, side by side · seed 7 and 1 other · (\d+m )?\d+s$/);
 
   // two versions, first first: each preview is a button named for its place, seed and layers, and the card has Download..., not each version's downloads
   const thumbs = c.locator("button.vector-thumb");
   await expect(thumbs).toHaveCount(2);
   const names = await thumbs.evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label")));
   expect(names[0]).toMatch(/^Open version 1 of 2 \(seed 7, \d+ layers?\)$/);
-  expect(names[1]).toMatch(/^Open version 2 of 2 \(seed 8, \d+ layers?\)$/);
+  expect(names[1]).toMatch(/^Open version 2 of 2 \(seed 920564995, \d+ layers?\)$/); // the second drawing of seed 7 (DESIGN.md §57: it was 8 until 1.32)
   await expect(thumbs.first().locator(".vt-number")).toHaveText("1");
   await expect(thumbs.nth(1).locator(".vt-number")).toHaveText("2");
   await expect(c.getByRole("link", { name: /Download SVG/ })).toHaveCount(0);
@@ -1368,11 +1368,11 @@ test("the card's details: the kind, the versions in order and named, a long prom
 
   // the viewer opens at the version pressed, names its place, and pages to the other and round again
   const v = await openVersion(page, c, 2);
-  await expect(v.locator("[data-viewer-title]")).toHaveText(/^Version 2 of 2 · seed 8 · 60 × 40 mm · \d+ layers? · /);
+  await expect(v.locator("[data-viewer-title]")).toHaveText(/^Version 2 of 2 · seed 920564995 · 60 × 40 mm · \d+ layers? · /);
   await v.getByRole("button", { name: "Next version" }).click();
   await expect(v.locator("[data-viewer-title]")).toHaveText(/^Version 1 of 2 · seed 7 · /);
   await page.keyboard.press("ArrowLeft");
-  await expect(v.locator("[data-viewer-title]")).toHaveText(/^Version 2 of 2 · seed 8 · /);
+  await expect(v.locator("[data-viewer-title]")).toHaveText(/^Version 2 of 2 · seed 920564995 · /);
   await page.keyboard.press("Escape");
   await expect(viewer(page)).toHaveCount(0);
   await expect(thumbs.nth(1)).toBeFocused();

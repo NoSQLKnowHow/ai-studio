@@ -8,6 +8,7 @@
 //  - The page never writes the recipe, the words that go to the model. It asks `POST /api/vector/recipe` for them and shows what comes back.
 
 import type { KeyValueStore } from "./options";
+import { olderSeedRule, seedsText } from "./seedrule";
 import type {
   Capabilities, CreateVectorBody, Progress, Range, VectorArrangement, VectorCheck, VectorItem, VectorKind, VectorLayer, VectorLayersBy, VectorLimits,
   VectorRecipeRequest, VectorRun, VectorStackOrder,
@@ -328,6 +329,7 @@ export function vectorRetryRequest(run: VectorRun): CreateVectorBody {
       colours: o.colours, palette: [...o.palette], kind: o.kind, width_mm: o.width_mm, height_mm: o.height_mm, layers_by: o.layers_by,
       arrangement: o.arrangement, stack_order: o.stack_order ?? "area_desc", bleed_mm: o.bleed_mm, min_feature_mm: o.min_feature_mm, kerf_mm: o.kerf_mm, steps: o.steps, seed: o.seed,
       num_images: o.num_images, recipe: o.recipe,
+      ...(olderSeedRule(o.num_images, o.seed_spread) ? { seed_spread: false } : {}), // a run made before 1.32 with several drawings gets its consecutive seeds again (DESIGN.md §57)
     },
   };
 }
@@ -360,9 +362,10 @@ export function vectorTitle(run: Pick<VectorRun, "prompt">): string {
   return flat.length > 80 ? `${flat.slice(0, 79).trimEnd()}…` : flat;
 }
 
+/** The seeds of a run's drawings as the card says them (DESIGN.md §57): "seed 7 and 1 other" since 1.32, "seeds 7–8" for a run made before. */
 export function vectorSeedText(run: Pick<VectorRun, "options">): string {
-  const { seed, num_images: n } = run.options;
-  return n > 1 ? `seeds ${seed}–${seed + n - 1}` : `seed ${seed}`;
+  const { seed, num_images: n, seed_spread } = run.options;
+  return seedsText(seed, n, seed_spread);
 }
 
 /** The one line of settings under a card's prompt: the sheet, the colours asked, the kind, the layers, the seed and how long it took. */

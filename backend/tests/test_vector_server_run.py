@@ -23,6 +23,7 @@ from vector_server_support import (
     vclient_factory, wait_for_job_calls, walk_types,
 )
 
+from studio import seeds as seed_rules
 from studio import vector as V
 from studio import vectorrun
 from studio.pipelines.fake import FLAT_INKS
@@ -53,7 +54,7 @@ def test_a_vector_run_draws_then_traces_and_stores_each_version(vclient):
     assert run["status"] == "done" and run["error"] is None and run["mode"] == "vector" and run["model_id"] == "fake-pipeline"
     # no pictures and no tracks: the result is the SVG
     assert (run["images"], run["tracks"], run["binned_images"], run["binned_tracks"], run["inputs"]) == ([], [], [], [], [])
-    assert [v["idx"] for v in run["vectors"]] == [0, 1, 2] and [v["seed"] for v in run["vectors"]] == [100, 101, 102]  # seed, seed + 1, seed + 2
+    assert [v["idx"] for v in run["vectors"]] == [0, 1, 2] and [v["seed"] for v in run["vectors"]] == seed_rules.spread_seeds(100, 3)  # the seed, then two far from it (§57: it was seed + 1, seed + 2 until 1.32)
     storage = vclient.app.state.storage
     for vector in run["vectors"]:
         # the numbers a card shows come from what the clean-up reported and from the file itself
@@ -94,7 +95,7 @@ def test_the_model_draws_a_flat_picture_at_the_drawing_size_with_the_recipe_and_
         with Image.open(vclient.app.state.storage.vector_dir(run["id"]) / f"{idx}-source.png") as drawing:
             assert drawing.size == V.draw_size(200, 100) == (1536, 768)
             text = drawing.text  # the worker writes the job it was given into the PNG
-            assert text["mode"] == "vector" and text["size"] == "1536x768" and text["steps"] == "5" and text["seed"] == str(3 + idx)
+            assert text["mode"] == "vector" and text["size"] == "1536x768" and text["steps"] == "5" and text["seed"] == str(seed_rules.spread_seeds(3, 2)[idx])
             assert text["cfg_scale"] == "4.0" and text["prompt"] == run["effective_prompt"] and text["negative_prompt"] == run["options"]["negative"]
             colours = {colour for _, colour in drawing.convert("RGB").getcolors(maxcolors=64)}  # flat: only a few exact colours (a gradient has thousands)
             assert (255, 255, 255) in colours and colours <= {(255, 255, 255), *FLAT_INKS} and len(colours) >= 2  # white, and at least one ink
@@ -164,7 +165,7 @@ def test_vector_runs_one_after_another_each_make_their_versions(vclient):
     first = vclient.post("/api/runs", json={"mode": "vector", "prompt": "one", "options": {"steps": 3, "num_images": 2, "seed": 1}}).json()
     second = vclient.post("/api/runs", json={"mode": "vector", "prompt": "two", "options": {"steps": 3, "num_images": 2, "seed": 50}}).json()
     done = [wait_for(vclient, run["id"]) for run in (first, second)]
-    assert [[v["seed"] for v in run["vectors"]] for run in done] == [[1, 2], [50, 51]]
+    assert [[v["seed"] for v in run["vectors"]] for run in done] == [seed_rules.spread_seeds(1, 2), seed_rules.spread_seeds(50, 2)]
     assert [call["version"] for call in job_calls(vclient)] == ["0", "1", "0", "1"]
 
 
@@ -257,9 +258,10 @@ def test_a_picture_run_has_no_stage_in_its_progress(vclient):
 def test_a_version_whose_clean_up_fails_is_missing_and_named_and_the_run_keeps_the_rest(vclient, monkeypatch):
     monkeypatch.setenv("FAKE_VECTOR_FAIL", "1")
     run = make_vector(vclient, num_images=3, seed=10)
+    seeds = seed_rules.spread_seeds(10, 3)
     assert run["status"] == "done"  # a run that keeps at least one version is done
-    assert [v["idx"] for v in run["vectors"]] == [0, 2] and [v["seed"] for v in run["vectors"]] == [10, 12]  # version 2 (idx 1) is the one missing
-    assert run["error"] == {"message": "The version with seed 11 could not be made: Nothing was left of drawing 1 after the smallest feature.",
+    assert [v["idx"] for v in run["vectors"]] == [0, 2] and [v["seed"] for v in run["vectors"]] == [seeds[0], seeds[2]]  # version 2 (idx 1) is the one missing
+    assert run["error"] == {"message": f"The version with seed {seeds[1]} could not be made: Nothing was left of drawing 1 after the smallest feature.",
                             "hint": "Make the smallest feature smaller."}  # named by its seed (a place changes when another version is deleted, DESIGN.md §35.3 item 8), in the job's own words, with its hint
     assert stored_files(vclient, run["id"]) == sorted(["0-layers.zip", "0-source.png", "0.png", "0.svg", "1-source.png", "2-layers.zip", "2-source.png",
                                                        "2.png", "2.svg"])  # nothing of the missing version but its drawing
@@ -269,15 +271,17 @@ def test_every_missing_version_is_named_in_one_text(vclient, monkeypatch):
     monkeypatch.setenv("FAKE_VECTOR_FAIL", "0,2")
     run = make_vector(vclient, num_images=3, seed=20)
     assert run["status"] == "done" and [v["idx"] for v in run["vectors"]] == [1]
-    assert run["error"]["message"] == ("The version with seed 20 could not be made: Nothing was left of drawing 0 after the smallest feature. "
-                                       "The version with seed 22 could not be made: Nothing was left of drawing 2 after the smallest feature.")
+    seeds = seed_rules.spread_seeds(20, 3)
+    assert run["error"]["message"] == (f"The version with seed {seeds[0]} could not be made: Nothing was left of drawing 0 after the smallest feature. "
+                                       f"The version with seed {seeds[2]} could not be made: Nothing was left of drawing 2 after the smallest feature.")
 
 
 def test_a_run_with_no_version_made_has_failed(vclient, monkeypatch):
     monkeypatch.setenv("FAKE_VECTOR_FAIL", "0,1")
     run = make_vector(vclient, num_images=2, seed=30)
     assert run["status"] == "failed" and run["vectors"] == [] and run["finished_at"]
-    assert "The version with seed 30 could not be made" in run["error"]["message"] and "The version with seed 31 could not be made" in run["error"]["message"]
+    first, second = seed_rules.spread_seeds(30, 2)
+    assert f"The version with seed {first} could not be made" in run["error"]["message"] and f"The version with seed {second} could not be made" in run["error"]["message"]
     assert run["error"]["hint"] == "Make the smallest feature smaller."
     single = make_vector(vclient, num_images=1, seed=40)  # one version, and it fails: the run has nothing to show
     assert single["status"] == "failed" and single["error"]["message"].startswith("The version with seed 40 could not be made: ")

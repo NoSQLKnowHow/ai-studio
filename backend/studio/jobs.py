@@ -2322,14 +2322,15 @@ class JobManager:
                 "images": [{"path": self.storage.rel(self.storage.video_dir(row["id"]) / "start.png"), "frame": start["frame"], "strength": start["strength"]}] if start else [],
             }
         if row["mode"] == "music":
+            options = json.loads(row["options_json"])
             return {
                 "run_id": row["id"],
                 "mode": "music",
                 "prompt": row["effective_prompt"],
                 "lyrics": row["lyrics"] or P.INSTRUMENTAL_LYRICS,  # instrumental when the user wrote none
-                "duration": json.loads(row["options_json"]).get("duration") or P.MUSIC_DEFAULT_SECONDS,
+                "duration": options.get("duration") or P.MUSIC_DEFAULT_SECONDS,
                 "steps": row["steps"],
-                "seeds": [row["seed"] + i for i in range(row["num_images"])],
+                "seeds": seeds_mod.seeds_for(row["seed"], row["num_images"], spread=bool(options.get("seed_spread", False))),  # by the rule the run recorded (§57), as for pictures
                 "model_id": row["model_id"],
             }
         inputs = self.db.inputs_for_runs([row["id"]])[row["id"]]
@@ -2349,7 +2350,7 @@ class JobManager:
             "height": row["height"],
             "steps": row["steps"],
             "cfg_scale": row["cfg_scale"],
-            # The pictures' seeds, by the rule the run RECORDED (DESIGN.md §57): a run made since 1.32 says `seed_spread: true`; a run made before has no such record and keeps
+            # The pictures' (and a vector run's drawings') seeds, by the rule the run RECORDED (DESIGN.md §57): a run made since 1.32 says `seed_spread: true`; a run made before has no such record and keeps
             # `seed`, `seed + 1`, ... even if it waits in the queue across the upgrade, so that nothing queued changes under its owner.
             "seeds": seeds_mod.seeds_for(row["seed"], row["num_images"], spread=bool(options.get("seed_spread", False))),
             "transparent": bool(row["transparent"]),
