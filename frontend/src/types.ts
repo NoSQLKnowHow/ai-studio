@@ -1,4 +1,5 @@
 import type { BuilderCaps, BuilderLimits } from "./builderTypes";
+import type { CreativeCaps } from "./creative";
 import type { ReadingInfo, ReadingVoice, SourceInfo, SpeechCaps, SpeechLicence, SpeechLimits } from "./speechTypes";
 // JSON shapes returned by the backend (backend/studio/serialize.py, api.py, jobs.py).
 
@@ -32,6 +33,7 @@ export interface RunOptionsSnapshot {
   roles?: InputRole[]; // the inputs' roles, in order (Edit)
   local_edit?: LocalEdit | null; // Edit only: only the region the mask marks was changed (DESIGN.md §48); absent on every other run
   image_model?: string; // the id of the image model when it was not the studio's own, Qwen-Image 2.1 (DESIGN.md §52.5); absent on every run of that one, so on every run made before 1.32
+  look?: { id: string; name: string }; // the saved look whose words were added to the prompt (DESIGN.md §53.4); absent on a run made without one
 }
 
 /** A local edit as the server records it: which picture of the edit was edited (1-based), and the edge (pixels of that picture beyond the marked line that are the model's, and the fade after). */
@@ -822,6 +824,8 @@ export interface Capabilities {
   music: MusicAvailability;
   /** The image models (DESIGN.md §52.6). Missing from a server of before 1.32, which has the one. */
   image_models?: ImageModelsCaps;
+  /** Looks, the Creative director and Story to screen (DESIGN.md §53 to §56). Missing from a server of before 1.32. */
+  creative?: CreativeCaps;
   /** Set by the page, never by the server (`capsForModel`, imagemodels.ts): the model these capabilities have been fitted to, when it is not the studio's own, and the server's own capabilities
    *  they were fitted from, so that fitting them again never starts from a copy. */
   chosen_model?: ImageModelInfo;
@@ -895,6 +899,7 @@ export interface CreateRunBody {
     shape_from?: number; // Edit only, with Size on Auto
     local_edit?: LocalEdit; // Edit only: change only the region the mask (the last image, role `mask`) marks
     image_model?: string; // Generate only: which image model (DESIGN.md §52); absent = the studio's own, Qwen-Image 2.1
+    look_id?: string; // a saved look whose words the server adds to the prompt (DESIGN.md §53)
   };
 }
 

@@ -5,11 +5,12 @@ import type { FourKTarget, ImageRun, UpscalerStatus, WorkerState, WorkerStatus }
 import { FourKButton } from "./FourKButton";
 import { RefineButton, RunFrom } from "../promptLinks";
 import { RunAnnotations } from "./RunAnnotations";
-import { AlertIcon, AnimateIcon, CopyIcon, DownloadIcon, EditIcon, EnlargeIcon, FolderIcon, MoreLikeThisIcon, PinIcon, RestoreIcon, ReuseIcon, StopIcon, TrashIcon } from "./icons";
+import { AlertIcon, AnimateIcon, CompareIcon, CopyIcon, DownloadIcon, EditIcon, EnlargeIcon, FolderIcon, MoreLikeThisIcon, PinIcon, RestoreIcon, ReuseIcon, StopIcon, TrashIcon } from "./icons";
 import { canMoreLikeThis, countChip, familyOf, sourceChip } from "../variations";
 import { ProjectMenu, projectOf, type ProjectControls } from "./ProjectMenu";
 import { loadView } from "../loadProgress";
 import { useImageModelNames } from "../ImageModelNamesContext";
+import { beforeAfter } from "../photolab";
 import { masterDownload, previewDownloadTitle } from "../master";
 import { LoadProgressView } from "./LoadProgress";
 
@@ -43,6 +44,7 @@ interface Props {
   // More like this (DESIGN.md section 43). Both are optional, so a card that is shown without them (a test, a read-only list) has neither the button nor the chips' links:
   onMoreLikeThis?: () => void; // open the dialog for this run (from a card it means "more takes of this run")
   onShowFamily?: (familyId: string) => void; // the Variations chips: show this run and everything made from it
+  onBeforeAfter?: () => void; // Photo lab (DESIGN.md §55): the edited picture and what came out, side by side with a slider
 }
 
 const MAX_THUMBS = 4;
@@ -134,7 +136,7 @@ function Media({ run, offset, onOpenImage }: { run: ImageRun; offset: number; on
   );
 }
 
-export function RunCard({ run, now, workerState, worker, canEdit, making4k, enlarging, enlargeWaiting, transient, viewScope, projects, upscaler, onReuse, onRegenerateLarger, onMake4K, onEnlarge, onEditThis, canAnimate, onAnimateThis, onRetry, onCancel, onToggleKeep, onRestore, onDelete, onCopy, onOpenImage, onMoreLikeThis, onShowFamily }: Props) {
+export function RunCard({ run, now, workerState, worker, canEdit, making4k, enlarging, enlargeWaiting, transient, viewScope, projects, upscaler, onReuse, onRegenerateLarger, onMake4K, onEnlarge, onEditThis, canAnimate, onAnimateThis, onRetry, onCancel, onToggleKeep, onRestore, onDelete, onCopy, onOpenImage, onMoreLikeThis, onShowFamily, onBeforeAfter }: Props) {
   const modelNames = useImageModelNames();
   const [expanded, setExpanded] = useState(false);
   // The two chips of a variation (§43.4): where it came from, and how many it has. Each opens the family, which is the first run and everything made from it.
@@ -175,6 +177,7 @@ export function RunCard({ run, now, workerState, worker, canEdit, making4k, enla
           {run.options.draft && <span className="badge badge-draft" title="A small, quick try. The full-size image will look different.">Draft</span>}
           {/* a run of another image model than the studio's own says which (DESIGN.md §52.6); a run of the studio's own has no chip, as before */}
           {run.options.image_model && <span className="badge badge-model" data-chip="image-model" title={`Made with ${modelNames[run.options.image_model] ?? run.options.image_model}, not the studio's own model.`}>{modelNames[run.options.image_model] ?? run.options.image_model}</span>}
+          {run.options.look && <span className="badge badge-look" data-chip="look" title={`Made in the look "${run.options.look.name}": its words were added to the prompt.`}>Look: {run.options.look.name}</span>}
           {run.mode === "edit" && <span className="badge">Edit</span>}
           {run.options.transparent && <span className="badge">Transparent</span>}
           {/* where a variation came from, and how many variations this run has: each shows the family (the first run and what was made from it) */}
@@ -304,6 +307,12 @@ export function RunCard({ run, now, workerState, worker, canEdit, making4k, enla
             <PinIcon /> Keep
           </button>
           <ProjectMenu run={run} controls={projects} />
+          {onBeforeAfter && beforeAfter(run) && (
+            <button type="button" className="button small ghost" data-action="before-after" onClick={onBeforeAfter}
+              title="The picture you edited and what came out, side by side, with a slider to wipe between them. Your original is not changed.">
+              <CompareIcon /> Before / after
+            </button>
+          )}
           {canEdit && run.status === "done" && run.images.length === 1 && (
             <button type="button" className="button small ghost" data-action="edit-this" onClick={onEditThis}
               title="Add this picture to the images you are editing">

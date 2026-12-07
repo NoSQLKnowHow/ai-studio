@@ -27,6 +27,7 @@ export interface Size {
 }
 
 export interface Options {
+  lookId: string; // a saved look whose words the server adds to a Generate prompt (DESIGN.md §53): "" for none
   imageModel: string; // which image model Generate uses: OWN_MODEL ("") for the studio's own, Qwen-Image 2.1, else a model's id (DESIGN.md §52); Edit and every other tab use the studio's own
   mode: ImageMode;
   aspect: string; // Generate's size: a preset name from the capabilities, or CUSTOM
@@ -49,6 +50,7 @@ export interface Options {
  *  page has no size of its own to keep in step. Edit's size is Auto whatever the server's default is (§34.3). */
 export function defaultOptions(caps: Capabilities): Options {
   return {
+    lookId: "",
     imageModel: caps.chosen_model?.id ?? OWN_MODEL, // (capabilities fitted to a model, `capsForModel`, start the form on that model)
     mode: caps.modes.includes(caps.defaults.mode) ? caps.defaults.mode : "generate",
     aspect: caps.defaults.aspect_ratio,
@@ -136,6 +138,7 @@ export function sanitizeOptions(raw: unknown, serverCaps: Capabilities): { optio
   const { limits } = caps;
   const options: Options = {
     imageModel,
+    lookId: pick("lookId", (v) => typeof v === "string" && v.length <= 32),
     mode: pick("mode", (v) => typeof v === "string" && caps.modes.includes(v as Mode)),
     aspect: pick("aspect", (v) => v === CUSTOM || (typeof v === "string" && v in caps.aspect_ratios)),
     editAspect: pick("editAspect", (v) => v === AUTO || v === CUSTOM || (typeof v === "string" && v in caps.aspect_ratios)),
@@ -317,6 +320,7 @@ export function buildRequest(prompt: string, options: Options, caps: Capabilitie
       transparent: !!supports.transparent && options.transparent,
       ...fullSizeFor({ width, height }, { ...options, mode: "generate" }, caps),
       ...(caps.chosen_model ? { image_model: caps.chosen_model.id } : {}), // only a run of another model names it (DESIGN.md §52.5): a run of the studio's own is the request it always was
+      ...(options.lookId ? { look_id: options.lookId } : {}), // and only a run made in a look names the look (§53.4)
     },
   };
 }
@@ -369,6 +373,7 @@ export function draftRequest(prompt: string, options: Options, caps: Capabilitie
       draft: true,
       ...fullSizeFor({ width, height }, options, caps),
       ...(caps.chosen_model ? { image_model: caps.chosen_model.id } : {}), // a draft is a quick try of the model that will make the picture
+      ...(options.lookId ? { look_id: options.lookId } : {}), // in the look it will be made in
     },
   };
 }
@@ -403,6 +408,7 @@ export function largerRequest(run: ImageRun, image?: { seed: number }): CreateRu
       transparent: o.transparent,
       draft: false,
       ...(o.image_model ? { image_model: o.image_model } : {}), // the larger picture is made by the model that made the small one
+      ...(o.look ? { look_id: o.look.id } : {}), // in the look it was made in
     },
   };
 }
@@ -430,6 +436,7 @@ export function optionsFromRun(run: ImageRun, fitted: Capabilities, current: Opt
   const { width, height } = run.options;
   const common = {
     imageModel,
+    lookId: run.options.look?.id ?? "", // Reuse goes back to the look too; one that has gone is cleared by the page, which knows which looks there are
     mode: caps.modes.includes(run.mode) ? run.mode : current.mode,
     negativePrompt: run.options.negative_prompt ?? "",
     guidance: run.options.cfg_scale,
@@ -519,6 +526,7 @@ export function retryRequest(run: ImageRun): WithVariation<CreateRunBody> {
       ...(o.shape_from ? { shape_from: o.shape_from } : {}),
       ...(o.local_edit ? { local_edit: o.local_edit } : {}), // a retried local edit is a local edit (its mask is among the inputs, sent again with its role)
       ...(o.image_model ? { image_model: o.image_model } : {}), // a retried run of another model is a run of that model
+      ...(o.look ? { look_id: o.look.id } : {}), // and a retried run made in a look is made in it
     },
   };
 }

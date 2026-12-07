@@ -6,6 +6,7 @@ import { editCost } from "../tray";
 import type { Capabilities } from "../types";
 import { useReturnFocus } from "../hooks";
 import { NumberField } from "./NumberField";
+import { compose, lookById, type Look } from "../looks";
 import { ImageModelPicker } from "./ImageModelPicker";
 import { CloseIcon, DiceIcon } from "./icons";
 
@@ -21,6 +22,8 @@ interface Props {
   onModel?: (id: string) => void; // choose another image model (DESIGN.md §52.6); a drawer shown without it has no choice
   onLookAgain?: () => void; // read the model manifests again
   lookingAgain?: boolean;
+  looks?: readonly Look[]; // the saved looks (DESIGN.md §53): a Look section when given
+  onManageLooks?: () => void;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -32,7 +35,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function OptionsDrawer({ open, onOpenChange, caps, options, trayCount, hasAlphaInput, onChange, onReset, onModel, onLookAgain, lookingAgain = false }: Props) {
+export function OptionsDrawer({ open, onOpenChange, caps, options, trayCount, hasAlphaInput, onChange, onReset, onModel, onLookAgain, lookingAgain = false, looks, onManageLooks }: Props) {
   const set = <K extends keyof Options>(key: K, value: Options[K]) => onChange({ ...options, [key]: value });
   const { limits, supports } = caps;
   const { props: returnFocus } = useReturnFocus();
@@ -54,6 +57,21 @@ export function OptionsDrawer({ open, onOpenChange, caps, options, trayCount, ha
 
           <div className="drawer-body">
             {onModel && onLookAgain && !editing && <ImageModelPicker caps={caps} onModel={onModel} onLookAgain={onLookAgain} lookingAgain={lookingAgain} />}
+            {looks && onManageLooks && !editing && (
+              <Section title="Look">
+                <div className="field">
+                  <label htmlFor="look-select">Look</label>
+                  <select id="look-select" value={lookById(looks, options.lookId)?.id ?? ""} onChange={(e) => set("lookId", e.target.value)}>
+                    <option value="">None</option>
+                    {looks.map((look) => <option key={look.id} value={look.id}>{look.name}</option>)}
+                  </select>
+                  <p className="field-hint" data-testid="look-adds-now">
+                    {lookById(looks, options.lookId) ? `Adds to every prompt: ${compose("", lookById(looks, options.lookId))}` : "No look: the prompt is sent as you wrote it. A look adds a style and a character to it, so that pictures belong together."}
+                  </p>
+                  <button type="button" className="button small" onClick={onManageLooks}>Manage looks…</button>
+                </div>
+              </Section>
+            )}
             <Section title="Size">
               <div className="preset-grid" role="radiogroup" aria-label="Image size">
                 {editing && (

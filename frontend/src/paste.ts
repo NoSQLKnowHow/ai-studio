@@ -76,7 +76,7 @@ export interface PasteFacts {
   files: File[]; // the pictures on the clipboard
   plainText: boolean; // and the clipboard also holds text
   target: Element | null; // where the cursor was: the element that has the focus
-  tab: "images" | "music" | "vector" | "builder" | "speech" | "video";
+  tab: "images" | "music" | "vector" | "builder" | "speech" | "video" | "director";
   modalOpen: boolean; // a dialog, the Options drawer or a viewer is open
   ready: boolean; // the page knows what the server can do
 }

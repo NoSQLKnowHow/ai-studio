@@ -2,6 +2,7 @@ import { forwardRef, useState, type DragEvent, type ReactNode } from "react";
 import { SCALES, baseSize, effectiveScale, isAutoSize, scaleProblem, scaledSize, sizeLabel, summarize, type Options, type Scale } from "../options";
 import { chipLine } from "../builder";
 import { comparisonModels } from "../imagemodels";
+import { LAB_GROUPS, LAB_RECIPES, recipeById, whereNote } from "../photolab";
 import { GENERATE_PICTURES_HELP } from "../paste";
 import type { Capabilities, ImageMode } from "../types";
 import { DraftIcon, SlidersIcon, SparkleIcon } from "./icons";
@@ -51,6 +52,7 @@ export const PromptBar = forwardRef<HTMLTextAreaElement, Props>(function PromptB
   const auto = isAutoSize(options);
   const draft = caps.limits.draft;
   const [dropping, setDropping] = useState(false);
+  const [labRecipe, setLabRecipe] = useState(""); // the Photo lab recipe last chosen (DESIGN.md §55), so that the note on where it belongs stays under it
   const carriesFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
   return (
     <section className={`prompt-card${dropping ? " dropping" : ""}`} aria-label="New image"
@@ -148,19 +150,36 @@ export const PromptBar = forwardRef<HTMLTextAreaElement, Props>(function PromptB
             <DraftIcon />
             Draft
           </button>
-          {onTryEvery && !editing && comparisonModels(caps).length > 1 && (
-            <button type="button" className="button" onClick={onTryEvery} data-action="try-every-model" disabled={!prompt.trim() || submitting || tryingEvery}
-              title="Makes the same words with the same seed on every image model that can run here, one run each, so that you can compare the pictures side by side. Each model loads in turn, which takes a while.">
-              {tryingEvery ? "Sending…" : "Try every model"}
-            </button>
-          )}
           <button type="button" className="button primary" onClick={onSubmit} disabled={!prompt.trim() || submitting || !!blockReason}>
             <SparkleIcon />
             {submitting ? "Sending…" : "Generate"}
           </button>
         </div>
       </div>
+      {onTryEvery && !editing && comparisonModels(caps).length > 1 && (
+        // on a line of its own: beside Draft and Generate it does not fit a phone (the browser tests that measure the row found it)
+        <div className="prompt-more">
+          <button type="button" className="button small ghost" onClick={onTryEvery} data-action="try-every-model" disabled={!prompt.trim() || submitting || tryingEvery}
+            title="Makes the same words with the same seed on every image model that can run here, one run each, so that you can compare the pictures side by side. Each model loads in turn, which takes a while.">
+            {tryingEvery ? "Sending…" : "Try every model"}
+          </button>
+        </div>
+      )}
       {editing && blockReason && <p className="prompt-block" role="status">{blockReason}</p>}
+      {editing && (
+        <div className="photo-lab">
+          <label htmlFor="photo-lab-recipe">Photo lab</label>
+          <select id="photo-lab-recipe" value={labRecipe} onChange={(e) => { setLabRecipe(e.target.value); const recipe = recipeById(e.target.value); if (recipe) onPrompt(recipe.prompt); }}>
+            <option value="">Choose a recipe…</option>
+            {LAB_GROUPS.map((group) => (
+              <optgroup key={group} label={group}>
+                {LAB_RECIPES.filter((recipe) => recipe.group === group).map((recipe) => <option key={recipe.id} value={recipe.id}>{recipe.name}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          {recipeById(labRecipe) && <p className="field-hint" data-testid="photo-lab-note">{whereNote(recipeById(labRecipe)!)}</p>}
+        </div>
+      )}
       {editing && (
         <p className="prompt-help">
           Try: <button type="button" className="link-button" disabled={!starterAvailable} onClick={onStarter}

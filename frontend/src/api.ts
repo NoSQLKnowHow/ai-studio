@@ -1,4 +1,6 @@
+import type { DirectorSession, StorySession } from "./creative";
 import { filenameFromDisposition } from "./fourk";
+import type { Look, LookForm } from "./looks";
 import { NO_FILTER, filterParams, scopeParams, type Counts, type HistoryFilter, type TabKind } from "./history";
 import type {
   Capabilities, CreateMusicBody, CreateRunBody, CreateVectorBody, Facets, ImageModelsCaps, ImageRun, ModelName, MusicRun, Project, QueueGroupAnswer, QueueListing, QueueMove, Run, RunsPage, Status, TagCount, UploadResult,
@@ -167,6 +169,24 @@ async function fetchText(path: string): Promise<string> {
 
 export const api = {
   capabilities: () => request<Capabilities>("/api/capabilities"),
+  // Looks (DESIGN.md §53), the Creative director (§54) and Story to screen (§56)
+  looks: () => request<{ looks: Look[] }>("/api/looks").then((answer) => answer.looks),
+  createLook: (form: LookForm) => request<Look>("/api/looks", { method: "POST", body: JSON.stringify(form) }),
+  updateLook: (id: string, form: LookForm) => request<Look>(`/api/looks/${id}`, { method: "PUT", body: JSON.stringify(form) }),
+  deleteLook: (id: string) => request<{ deleted: string }>(`/api/looks/${id}`, { method: "DELETE" }),
+  /** What the vision model says the look of these pictures (their ids) is. Nothing is stored. */
+  describeLook: (imageIds: string[]) => request<{ style: string; character: string }>("/api/looks/describe", { method: "POST", body: JSON.stringify({ image_ids: imageIds }) }),
+  directorSessions: () => request<{ sessions: DirectorSession[] }>("/api/director").then((answer) => answer.sessions),
+  directorSession: (id: string) => request<DirectorSession>(`/api/director/${id}`),
+  startDirector: (body: Record<string, unknown>) => request<DirectorSession>("/api/director", { method: "POST", body: JSON.stringify(body) }),
+  cancelDirector: (id: string) => request<DirectorSession>(`/api/director/${id}/cancel`, { method: "POST" }),
+  keepBest: (id: string) => request<{ kept: string[] }>(`/api/director/${id}/keep`, { method: "POST" }),
+  deleteDirector: (id: string) => request<{ deleted: string }>(`/api/director/${id}`, { method: "DELETE" }),
+  stories: () => request<{ stories: StorySession[] }>("/api/stories").then((answer) => answer.stories),
+  story: (id: string) => request<StorySession>(`/api/stories/${id}`),
+  startStory: (body: Record<string, unknown>) => request<StorySession>("/api/stories", { method: "POST", body: JSON.stringify(body) }),
+  cancelStory: (id: string) => request<StorySession>(`/api/stories/${id}/cancel`, { method: "POST" }),
+  deleteStory: (id: string) => request<{ deleted: string }>(`/api/stories/${id}`, { method: "DELETE" }),
   /** Read the image-model manifests again and check each model again (DESIGN.md §52.8); the page hears the outcome as new capabilities. */
   recheckImageModels: () => request<ImageModelsCaps>("/api/image-models/recheck", { method: "POST" }),
   status: () => request<Status>("/api/status"),

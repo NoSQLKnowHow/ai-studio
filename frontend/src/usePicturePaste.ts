@@ -8,7 +8,7 @@ import { hasPlainText, pastedPictures, routePaste } from "./paste";
 // does not also do something with it, and then handed to the page.
 
 export interface PasteHandlers {
-  tab: "images" | "music" | "vector" | "builder" | "speech" | "video";
+  tab: "images" | "music" | "vector" | "builder" | "speech" | "video" | "director";
   ready: boolean; // the page knows what the server can do
   onTray: (files: File[]) => void; // pictures for the Images tab's prompt card (Edit's tray; Generate switches to Edit)
   onUpscale: (files: File[]) => void; // pictures for Upscale a picture…, which has the focus

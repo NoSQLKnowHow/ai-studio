@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { EngineTitlesContext } from "./EngineTitlesContext";
 import { ImageModelNamesContext, type ImageModelNames } from "./ImageModelNamesContext";
 import { capsForModel, chosenModel, comparisonModels, modelsOf } from "./imagemodels";
+import { lookById, type Look } from "./looks";
+import { beforeAfter } from "./photolab";
+import { useCreativeSessions } from "./useCreativeSessions";
 import { engineTitlesOf } from "./loadProgress";
 import { ApiError, api } from "./api";
 import { Header } from "./components/Header";
@@ -11,6 +14,8 @@ import { BinnedItemsCard, type BinnedItemHandlers } from "./components/BinnedIte
 import { ConfirmCancel, ConfirmDelete, ConfirmDeleteItem, ConfirmEmptyBin, Lightbox, cardReuseButton, type ItemAsk, type ViewerNotice } from "./components/Dialogs";
 import { ConnectionBanner, QueueBar, Toasts } from "./components/Feedback";
 import { EmptyHistory, FilterBar, focusFilterBar } from "./components/FilterBar";
+import { DirectorPanel } from "./components/DirectorPanel";
+import { LooksDialog, type LookPicture } from "./components/LooksDialog";
 import { OptionsDrawer } from "./components/OptionsDrawer";
 import { ProjectsDialog } from "./components/ProjectsDialog";
 import type { ProjectControls } from "./components/ProjectMenu";
@@ -174,6 +179,9 @@ export default function App() {
   const modelNames = useMemo<ImageModelNames>(() => Object.fromEntries(modelsOf(serverCaps ?? ({} as Capabilities)).map((model) => [model.id, model.name])), [serverCaps]);
   const tray = useTray(caps);
   const version = status?.version;
+  const describeReady = !!serverCaps?.builder.configured && serverCaps.builder.vision !== false;
+  const describeNote = !serverCaps?.builder.configured ? "Describing a look needs the Prompt builder's Ollama (set STUDIO_OLLAMA_URL)."
+    : serverCaps.builder.vision === false ? "Ollama's model cannot look at pictures. Set STUDIO_OLLAMA_VISION_MODEL to one that can." : null;
   // The history is filtered on the server. The store keeps one "view" per filter (which pages have arrived, and where the next starts)
   // over one shared cache of runs; `visible` is what the chosen filter shows, and each tab takes its own kind from it.
   const key = filterKey(filter);
@@ -184,6 +192,9 @@ export default function App() {
   // Each tab shows only its own runs (DESIGN.md §26.1); the queue they share is on all three.
   const imageRuns = useMemo(() => visible.filter(isImageRun), [visible]);
   const musicRuns = useMemo(() => visible.filter(isMusicRun), [visible]);
+  // the recent pictures a look may be shown with and described from (DESIGN.md §53.3), and whether describing can work here
+  const lookPictures = useMemo<LookPicture[]>(() => imageRuns.filter((run) => run.status === "done" && run.images[0]?.thumb_url).slice(0, 30)
+    .map((run) => ({ id: run.images[0].id, thumb_url: run.images[0].thumb_url as string, label: cut(run.prompt) })), [imageRuns]);
   const vectorRuns = useMemo(() => visible.filter(isVectorRun), [visible]);
   const speechRuns = useMemo(() => visible.filter(isSpeechRun).filter((run) => !run.hidden), [visible]); // readings (a sample or a design is never in a list, DESIGN.md §38.4)
   const videoRuns = useMemo(() => visible.filter(isVideoRun), [visible]); // clips (DESIGN.md §46)
@@ -325,6 +336,23 @@ export default function App() {
     }
   }, [serverCaps, options, push]);
 
+  // The saved looks (DESIGN.md §53): read at the start and after every change in the dialog. A look that has gone (deleted elsewhere) is un-chosen, with a note, as a model that has gone is.
+  const [looks, setLooks] = useState<Look[]>([]);
+  const [looksReady, setLooksReady] = useState(false);
+  const [looksOpen, setLooksOpen] = useState(false);
+  const refreshLooks = useCallback(() => api.looks().then((found) => { setLooks(found); setLooksReady(true); }).catch(() => setLooksReady(true)), []);
+  useEffect(() => {
+    if (serverCaps?.creative) refreshLooks();
+  }, [serverCaps?.creative, refreshLooks]);
+  useEffect(() => {
+    if (looksReady && options && options.lookId && !lookById(looks, options.lookId)) {
+      setOptions({ ...options, lookId: "" });
+      push("info", "The look you had chosen is not there any more, so no look is chosen.");
+    }
+  }, [looksReady, looks, options, push]);
+
+  // The Director tab (DESIGN.md §54, §56): its sessions are the server's, and the page looks at them while the tab is open or any is working
+  const creativeSessions = useCreativeSessions(tab === "director", !!serverCaps?.creative);
   const [lookingAgain, setLookingAgain] = useState(false);
   /** Look again (DESIGN.md §52.8): the server reads the manifests and checks each model again; the page takes what it answers as the new capabilities. */
   const lookAgain = async () => {
@@ -1284,7 +1312,7 @@ export default function App() {
             <p className="loading" role="status">Connecting to the studio…</p>
           ) : (
             <>
-              <Tabs tab={tab} onTab={changeTab} busy={{ images: imageRuns.some(working), music: musicRuns.some(working), vector: vectorRuns.some(working), builder: builderWorking, speech: speechRuns.some(working), video: videoRuns.some(working) }} />
+              <Tabs tab={tab} onTab={changeTab} busy={{ images: imageRuns.some(working), music: musicRuns.some(working), vector: vectorRuns.some(working), builder: builderWorking, speech: speechRuns.some(working), video: videoRuns.some(working), director: creativeSessions.anyWorking }} />
               <div className="tab-panel" role="tabpanel" id={panelId("images")} aria-labelledby={tabId("images")} hidden={tab !== "images"}>
               <PromptBar
                 ref={promptRef}
@@ -1373,6 +1401,13 @@ export default function App() {
                         onRegenerateLarger={() => void regenerateLarger(run)}
                         onMake4K={(image) => void make4k(image)}
                         onEnlarge={(image) => void enlargeImage(image)}
+                        onBeforeAfter={() => {
+                          const pair = beforeAfter(run);
+                          if (!pair) return;
+                          setBasket([pair.before, pair.after]); // the picture that was edited, and what came out, in the A/B compare (DESIGN.md §43.5): nothing is changed or kept by looking
+                          setReplaceOffered(false);
+                          setComparing(true);
+                        }}
                         onEditThis={() => {
                           const result = viewerItems(run).find((item) => item.kind === "result");
                           if (result) editThis(viewerKnown(run, result), false);
@@ -1411,10 +1446,18 @@ export default function App() {
                 onChange={changeOptions}
                 onReset={() => changeOptions(defaultOptions(serverCaps!))}
                 onModel={(id) => changeOptions(chooseImageModel(options, id, serverCaps!))}
+                looks={serverCaps?.creative ? looks : undefined}
+                onManageLooks={() => setLooksOpen(true)}
                 onLookAgain={() => void lookAgain()}
                 lookingAgain={lookingAgain}
               />
+              {serverCaps?.creative && (
+                <LooksDialog open={looksOpen} onOpenChange={setLooksOpen} looks={looks} limits={serverCaps.creative.looks} chosenId={options.lookId} onChoose={(id) => changeOptions({ ...options, lookId: id })}
+                  onChanged={refreshLooks} pictures={lookPictures} canDescribe={describeReady} describeNote={describeNote} thumbOf={(id) => `/api/images/${id}/thumb`} />
+              )}
               </div>
+              <DirectorPanel hidden={tab !== "director"} caps={serverCaps!} sessions={creativeSessions} looks={looks} musicRuns={musicRuns} push={push}
+                modelName={caps?.chosen_model?.name ?? "Qwen-Image 2.1"} imageModel={options.imageModel} aspect={options.aspect !== "custom" && caps?.aspect_ratios[options.aspect] ? options.aspect : (caps?.defaults.aspect_ratio ?? "16:9")} />
               <MusicPanel
                 hidden={tab !== "music"}
                 caps={serverCaps!}

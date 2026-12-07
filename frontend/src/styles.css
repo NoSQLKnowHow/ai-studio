@@ -263,6 +263,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .prompt-input:focus-visible { border-color: var(--accent); background: var(--surface); }
 .prompt-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .prompt-row-end { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.prompt-more { display: flex; justify-content: flex-end; margin-top: -4px; }
 .prompt-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
 .scale-group { display: flex; align-items: center; gap: 8px; }
 .scale-label { color: var(--text-3); font-size: 13px; font-weight: 550; }
@@ -398,7 +399,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .badge-queued { background: var(--warning-soft); color: var(--warning); }
 .badge-canceled { background: var(--surface-3); color: var(--text-2); }
 .badge-draft { background: var(--warning-soft); color: var(--warning); }
-.badge-model { background: var(--accent-soft); color: var(--accent-text); } /* a run of another image model than the studio's own (DESIGN.md §52.6) */
+.badge-model, .badge-look { background: var(--accent-soft); color: var(--accent-text); } /* a run of another image model than the studio's own (DESIGN.md §52.6) */
 .badge-kept { background: var(--accent-soft); color: var(--accent-text); gap: 4px; }
 .badge-kept svg { font-size: 12px; fill: currentColor; }
 .run-prompt { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
@@ -1412,3 +1413,25 @@ button.badge-variation:disabled { cursor: default; }
 .model-line { font-size: 0.85em; opacity: 0.85; }
 .model-bad { color: var(--danger); opacity: 1; }
 .model-problems { margin: 6px 0; padding-left: 18px; }
+
+/* Looks (DESIGN.md §53). */
+.looks-dialog { max-width: 640px; width: 92vw; max-height: 86vh; overflow-y: auto; }
+.look-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.look-row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.look-pictures { display: flex; gap: 2px; min-width: 0; }
+.look-pictures img { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; }
+.look-text { display: grid; min-width: 0; }
+.look-text .field-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.look-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.look-form { display: grid; gap: 12px; }
+.look-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; max-height: 190px; overflow-y: auto; margin: 6px 0; }
+.look-pick { padding: 0; border: 2px solid transparent; border-radius: 6px; background: none; cursor: pointer; line-height: 0; }
+.look-pick img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; }
+.look-pick[aria-pressed="true"] { border-color: var(--accent); }
+.look-pick:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Photo lab (DESIGN.md §55). */
+.photo-lab { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.photo-lab label { font-weight: 600; font-size: 13px; }
+.photo-lab select { min-width: 0; max-width: 100%; }
+.photo-lab .field-hint { flex-basis: 100%; margin: 0; }

@@ -206,6 +206,25 @@ def main() -> int:
         notes.append(f"torch {torch.__version__} (CUDA {torch.version.cuda}), diffusers {diffusers.__version__}, "
                      f"transformers {transformers.__version__}")
         notes.append(f"pipeline features: {describe_supports(pipeline_cls)}")
+        # The other image models (DESIGN.md section 52): is each one's pipeline class in this diffusers, and does the call its manifest describes fit the class? Not a failed build when not
+        # (the Images tab then shows that model as unavailable, with the reason, and Qwen-Image 2.1 and the others still work): a note, so that it is known at build time and not at the first picture.
+        try:
+            from studio import imagemodels
+            from studio.pipelines.diffusers_image import signature_problem
+
+            found = []
+            for model in imagemodels.load(Path(os.environ.get("STUDIO_IMAGE_MODELS_DIR") or "/data/image-models")).models.values():
+                if model.is_default:
+                    continue
+                cls = getattr(diffusers, model.pipeline_class, None)
+                if cls is None or type(cls).__name__ == "DummyObject":
+                    found.append(f"{model.name}: {model.pipeline_class} is not in this diffusers" + (f" (its manifest names the libs folder {model.libs})" if model.libs else ""))
+                else:
+                    problem = signature_problem(model, cls)
+                    found.append(f"{model.name}: " + ("ok" if problem is None else "the manifest does not fit its call"))
+            notes.append("image models: " + ("; ".join(found) if found else "none besides Qwen-Image 2.1"))
+        except Exception as exc:  # noqa: BLE001 - whatever went wrong, it is only a note
+            notes.append(f"image models: could not be checked ({type(exc).__name__}: {exc})")
         notes.append("GPU visible now: " + ("yes, " + torch.cuda.get_device_name(0) if torch.cuda.is_available()
                                             else "no (expected during a build)"))
 

@@ -19,13 +19,14 @@ const memoryStore = (initial: Record<string, string> = {}): KeyValueStore & { da
 
 describe("the sixth tab", () => {
   it("is Video, after Speech, remembered like the others, and reachable by the arrow keys", () => {
-    expect(TABS.map((tab) => tab.id)).toEqual(["images", "music", "vector", "builder", "speech", "video"]);
+    expect(TABS.map((tab) => tab.id)).toEqual(["images", "music", "vector", "builder", "speech", "video", "director"]);
     const store = memoryStore();
     saveTab("video", store);
     expect(readTab(store)).toBe("video");
     expect(tabAfterKey("speech", "ArrowRight")).toBe("video");
-    expect(tabAfterKey("video", "ArrowRight")).toBe("images");
-    expect(tabAfterKey("images", "End")).toBe("video");
+    expect(tabAfterKey("video", "ArrowRight")).toBe("director"); // (the Director, new in 1.32, is the seventh)
+    expect(tabAfterKey("director", "ArrowRight")).toBe("images");
+    expect(tabAfterKey("images", "End")).toBe("director");
   });
 });
 
