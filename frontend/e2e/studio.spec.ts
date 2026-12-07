@@ -637,7 +637,7 @@ test("the viewer's Regenerate larger enlarges the image being viewed: one image,
   await small.getByRole("button", { name: /Open image 1 of 3/ }).click();
   await page.keyboard.press("ArrowRight");
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Image 2 of 3 · seed 1001");
+  await expect(dialog).toContainText("Image 2 of 3 · seed 3880325516"); // the second picture of seed 1000 (DESIGN.md §57: it was 1001 before 1.32)
   await expect(viewerButton(page)).toHaveAccessibleName("Regenerate larger: 1024×1024, 8 steps");
   await expect(viewerButton(page)).toHaveAttribute("title", /different picture/);
 
@@ -658,7 +658,7 @@ test("the viewer's Regenerate larger enlarges the image being viewed: one image,
   await expect(big.locator(".badge").first()).toHaveText("Done", { timeout: 20_000 });
   await expect(big.locator(".thumb")).toHaveCount(1); // image 2 only, not all three
   const [newest, older] = await newestRuns(page);
-  expect(newest.options).toMatchObject({ seed: 1001, num_images: 1, width: 1024, height: 1024, steps: 8, draft: false, full: null });
+  expect(newest.options).toMatchObject({ seed: 3880325516, num_images: 1, width: 1024, height: 1024, steps: 8, draft: false, full: null }); // the picture's OWN seed, not the run's plus one
   expect(older.options).toMatchObject({ seed: 1000, num_images: 3 });
 });
 
@@ -782,8 +782,27 @@ test("enlarging two images in a row queues both, each with its own seed", async 
   await page.keyboard.press("Escape");
   await expect(card(page, prompt)).toHaveCount(3);
   const [second, first] = await newestRuns(page);
-  expect([first.options.seed, second.options.seed]).toEqual([1000, 1001]);
+  expect([first.options.seed, second.options.seed]).toEqual([1000, 3880325516]); // the first picture (the seed asked for) and the second (far from it)
   expect([first.options.num_images, second.options.num_images]).toEqual([1, 1]);
+});
+
+// DESIGN.md §57, criteria 652 to 657: the pictures of a run have seeds far from each other (they were 123, 124, 125, 126), the first keeps the seed that was asked for, and the card does not
+// call them a range. The numbers are the server's rule (pinned in backend/tests/test_seeds.py); the page shows what the server made.
+test("the pictures of a run have seeds far apart, the first keeps the seed asked for, and the card says so", async ({ page }) => {
+  await useOptions(page, { aspect: "custom", customWidth: 512, customHeight: 512, steps: 4, scale: 100, seedLocked: true, seed: 123, numImages: 4 });
+  await page.goto("/");
+  await clearHistory(page);
+  const prompt = unique("four harbours");
+  await generate(page, prompt);
+  const c = card(page, prompt).first();
+  await expect(c.locator(".badge").first()).toHaveText("Done", { timeout: 30_000 });
+  await expect(c.locator(".run-meta")).toContainText("seed 123 and 3 others");
+  await expect(c.locator(".run-meta")).not.toContainText("seeds 123–126");
+  const labels = await c.getByRole("button", { name: /^Open image \d of 4 \(seed \d+\)$/ }).evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") ?? ""));
+  const seeds = labels.map((label) => Number(/seed (\d+)/.exec(label)?.[1]));
+  expect(seeds).toEqual([123, 4151382141, 1432947684, 52196772]);
+  const sorted = [...seeds].sort((a, b) => a - b);
+  for (let i = 1; i < sorted.length; i++) expect(sorted[i] - sorted[i - 1]).toBeGreaterThan(4_000_000); // nobody's neighbour
 });
 
 test("if the viewer is closed before the answer comes, the answer is a toast instead of being lost", async ({ page }) => {

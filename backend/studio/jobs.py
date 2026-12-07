@@ -25,6 +25,7 @@ from . import imagemodels
 from . import musicmodels as music_models
 from . import inputs as inputs_mod
 from . import presets as P
+from . import seeds as seeds_mod
 from . import vector as vector_mod
 from . import vectorrun
 from . import wavfile
@@ -2338,6 +2339,7 @@ class JobManager:
             paths = [self.storage.rel(self._marked_path(row["id"])) if item["position"] == local["base"] else item["path"] for item in inputs if item["role"] != "mask"]
         else:
             paths = [item["path"] for item in inputs]  # relative to the data folder, in the model's order
+        options = json.loads(row["options_json"])
         return {
             "run_id": row["id"],
             "mode": row["mode"],
@@ -2347,11 +2349,13 @@ class JobManager:
             "height": row["height"],
             "steps": row["steps"],
             "cfg_scale": row["cfg_scale"],
-            "seeds": [row["seed"] + i for i in range(row["num_images"])],
+            # The pictures' seeds, by the rule the run RECORDED (DESIGN.md §57): a run made since 1.32 says `seed_spread: true`; a run made before has no such record and keeps
+            # `seed`, `seed + 1`, ... even if it waits in the queue across the upgrade, so that nothing queued changes under its owner.
+            "seeds": seeds_mod.seeds_for(row["seed"], row["num_images"], spread=bool(options.get("seed_spread", False))),
             "transparent": bool(row["transparent"]),
             "model_id": row["model_id"],
             "input_paths": paths,
-            "resolution": json.loads(row["options_json"]).get("resolution"),
+            "resolution": options.get("resolution"),
         }
 
     # ------------------------------------------------------------ events

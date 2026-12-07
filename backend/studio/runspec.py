@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import imagemodels
 from . import looks as looks_mod
 from . import presets as P
+from . import seeds as seeds_mod
 from . import vector as V
 from . import musicmodels as music_models
 from .config import Settings
@@ -66,6 +67,9 @@ class RunOptions(BaseModel):
     local_edit: Optional[LocalEditOptions] = None  # Edit only: change only the region the mask input marks (DESIGN.md §48)
     image_model: Optional[str] = None  # Generate only: which image model (`imagemodels`); absent = the studio's own, Qwen-Image 2.1 (DESIGN.md §52)
     look_id: Optional[str] = None  # Generate and Edit: a saved look whose words are added to the prompt (DESIGN.md §53); the run records which
+    # Generate and Edit: how the run's pictures get their seeds (DESIGN.md §57). None or true = the spread rule of 1.32 (the first picture has the seed asked for, the others seeds far from it
+    # and from each other); false = the older rule, `seed`, `seed + 1`, ... which the page asks for only when it repeats a run made before 1.32 exactly (Retry, Regenerate larger).
+    seed_spread: Optional[bool] = None
     draft: bool = False  # a small, quick try of the prompt (DESIGN.md §22.2): limited by the server, runs ahead of the queue
     full: Optional[FullSize] = None  # Generate only: the size and steps this run stands in for (DESIGN.md §23.1)
     duration: Optional[int] = None  # Music only: the most seconds of music to make; the model may stop sooner (DESIGN.md §26.3)
@@ -180,6 +184,7 @@ class ResolvedRun:
     local_edit: Optional[LocalEditOptions] = None  # Edit: only the region the mask marks changes (§48); `effective_prompt` then has the hint for the model
     look: Optional[dict[str, str]] = None  # Generate and Edit: the look the run was made in, `{"id", "name"}` (DESIGN.md §53); its words are already in `effective_prompt`
     image_model: str = ""  # Generate: the id of the image model when it is not the studio's own, "" for Qwen-Image 2.1 (§52): every run made before 1.32, and every run that names none, is ""
+    seed_spread: bool = False  # Generate and Edit: the pictures' seeds follow the spread rule (§57); False for every other kind of run, whose versions go on being `seed`, `seed + 1`, ...
     lyrics: Optional[str] = None  # Music: what the user wrote, None for an instrumental track
     duration: Optional[int] = None  # Music: seconds, an upper bound
     fields: Optional[dict[str, str]] = None  # Music: the page's fields, for Reuse
@@ -197,7 +202,8 @@ class ResolvedRun:
 
     @property
     def seeds(self) -> list[int]:
-        return [self.seed + i for i in range(self.num_images)]
+        """The seed of each picture, by the rule this run was made with (`seeds.py`, DESIGN.md §57). `jobs.py` builds the worker's list from the stored record by the same function."""
+        return seeds_mod.seeds_for(self.seed, self.num_images, spread=self.seed_spread)
 
     def options_snapshot(self) -> dict[str, Any]:
         """Exactly what the run used; Reuse and Retry restore from this."""
@@ -247,6 +253,7 @@ class ResolvedRun:
             "steps": self.steps,
             "seed": self.seed,
             "seed_was_random": self.seed_was_random,
+            "seed_spread": self.seed_spread,  # which rule gave the pictures their seeds (§57): a run made before 1.32 has no such record, and is read as False
             "num_images": self.num_images,
             "negative_prompt": self.negative_prompt,
             "cfg_scale": self.cfg_scale,
@@ -280,7 +287,7 @@ def _vector_only_errors(sent: set[str]) -> list[tuple[tuple[Any, ...], str]]:
 _MUSIC_FIELD_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 # Options that mean something for a picture and nothing for a track: sending one is a mistake the page should hear about.
 _NOT_FOR_MUSIC = ("width", "height", "num_images", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "local_edit",
-                  "draft", "full", "image_model", "look_id")
+                  "draft", "full", "image_model", "look_id", "seed_spread")
 
 
 def _resolve_music(req: RunCreate, settings: Settings) -> ResolvedRun:
@@ -358,7 +365,7 @@ def _resolve_music(req: RunCreate, settings: Settings) -> ResolvedRun:
 # Options that mean something for a picture or a track and nothing for a Vector run (DESIGN.md §31.12.5): its size is in millimetres, its guidance and
 # negative text are the studio's own, and the rest belong to Generate, Edit and Music.
 _NOT_FOR_VECTOR = ("width", "height", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "local_edit", "draft", "full", "duration", "tracks",
-                   "fields", "image_model", "look_id")
+                   "fields", "image_model", "look_id", "seed_spread")
 
 
 def _built_recipe(idea: str, options: V.VectorOptions, *, check_length: bool) -> V.Recipe:
@@ -535,6 +542,8 @@ def _resolve_video(req: RunCreate, settings: Settings) -> ResolvedRun:
     for name in ("image_model", "look_id"):
         if name in req.options.model_fields_set:
             errors.append((("options", name), "Only used for Generate.", "value_error"))
+    if "seed_spread" in req.options.model_fields_set:
+        errors.append((("options", "seed_spread"), "Only used for pictures.", "value_error"))
     if errors or spec is None:
         raise RunRequestError(errors)
     return ResolvedRun(
@@ -743,4 +752,5 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
         full=opts.full,
         image_model="" if model.is_default else model.id,
         look=None if look is None else {"id": look["id"], "name": look["name"]},
+        seed_spread=opts.seed_spread is not False,  # asked for or not mentioned: the spread rule; only an exact repeat of an older run says False (§57)
     )

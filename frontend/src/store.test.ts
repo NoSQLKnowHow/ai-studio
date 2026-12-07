@@ -140,7 +140,15 @@ describe("formatting", () => {
   });
 
   it("seed ranges for batches", () => {
-    expect(seedText(makeRun({ options: { ...makeRun().options, seed: 10, num_images: 3 } }))).toBe("seeds 10–12");
+    expect(seedText(makeRun({ options: { ...makeRun().options, seed: 10, num_images: 3 } }))).toBe("seeds 10–12"); // a run made before 1.32: its pictures really are 10, 11 and 12
+  });
+
+  it("a batch made since 1.32 does not claim a range its seeds are not in (DESIGN.md §57)", () => {
+    const spread = (n: number) => makeRun({ options: { ...makeRun().options, seed: 123, num_images: n, seed_spread: true } });
+    expect(seedText(spread(4))).toBe("seed 123 and 3 others");
+    expect(seedText(spread(2))).toBe("seed 123 and 1 other");
+    expect(seedText(spread(1))).toBe("seed 123"); // one picture is its seed, under either rule
+    expect(seedText(makeRun({ options: { ...makeRun().options, seed: 123, num_images: 4, seed_spread: false } }))).toBe("seeds 123–126"); // a repeat of an older run keeps the older rule
   });
 });
 

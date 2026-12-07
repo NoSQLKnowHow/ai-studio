@@ -9,6 +9,7 @@ import sqlite3
 from PIL import Image
 
 from conftest import close, create_run, wait_for, wait_for_worker_state
+from studio import seeds
 from studio.serialize import utcnow
 
 
@@ -28,8 +29,10 @@ def test_generate_end_to_end(client, tmp_path):
     assert created["status"] == "queued" and created["queue_position"] == 1
     run = wait_for(client, created["id"])
     assert run["status"] == "done" and run["error"] is None and run["finished_at"]
-    assert [im["seed"] for im in run["images"]] == [42, 43]
-    assert run["options"] == {"width": 256, "height": 256, "steps": 3, "seed": 42, "seed_was_random": False,
+    # the first picture has the seed asked for, the second one far from it (DESIGN.md §57: it was 43 until 1.32); the exact numbers are pinned in test_seeds.py
+    second = seeds.spread_seeds(42, 2)[1]
+    assert [im["seed"] for im in run["images"]] == [42, second] and abs(second - 42) >= seeds.MIN_GAP
+    assert run["options"] == {"width": 256, "height": 256, "steps": 3, "seed": 42, "seed_was_random": False, "seed_spread": True,
                               "num_images": 2, "negative_prompt": "blurry", "cfg_scale": None, "transparent": False,
                               "resolution": None, "shape_from": None, "roles": [],  # these three: Edit only
                               "draft": False, "full": None}
@@ -42,13 +45,13 @@ def test_generate_end_to_end(client, tmp_path):
     png = tmp_path / "out.png"
     png.write_bytes(full.content)
     with Image.open(png) as im:
-        assert im.size == (256, 256) and im.text["seed"] == "43" and im.text["negative_prompt"] == "blurry"
+        assert im.size == (256, 256) and im.text["seed"] == str(second) and im.text["negative_prompt"] == "blurry"
 
     thumb = client.get(image["thumb_url"])
     assert thumb.headers["content-type"] == "image/webp"
     download = client.get(image["download_url"])
     disposition = download.headers["content-disposition"]
-    assert 'filename="generate_halloween-town-dawn_256x256_s43_' in disposition
+    assert f'filename="generate_halloween-town-dawn_256x256_s{second}_' in disposition
 
 
 def test_seed_is_random_when_omitted(client):

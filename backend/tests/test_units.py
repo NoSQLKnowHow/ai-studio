@@ -11,6 +11,7 @@ import pytest
 from PIL import Image
 
 from studio import presets as P
+from studio import seeds as seed_rules
 from studio.config import ConfigError, Settings
 from studio.events import OVERFLOW, EventBus, format_sse
 from studio.naming import content_disposition, download_filename, music_filename, slugify
@@ -176,7 +177,15 @@ def test_resolve_defaults():
 
 def test_resolve_explicit_seed_and_batch_seeds():
     run = resolve({"prompt": "x", "options": {"seed": 100, "num_images": 3}})
-    assert run.seeds == [100, 101, 102] and not run.seed_was_random
+    # the first picture has the seed asked for and the others are far from it (DESIGN.md section 57; they were 101 and 102 before 1.32); `seeds` is what the worker is sent
+    assert run.seeds == seed_rules.spread_seeds(100, 3) and run.seeds[0] == 100 and run.seed_spread and not run.seed_was_random
+    assert min(abs(a - b) for a in run.seeds for b in run.seeds if a != b) >= seed_rules.MIN_GAP
+
+
+def test_resolve_the_older_seed_rule_is_what_an_exact_repeat_of_an_older_run_asks_for():
+    older = resolve({"prompt": "x", "options": {"seed": 100, "num_images": 3, "seed_spread": False}})
+    assert older.seeds == [100, 101, 102] and not older.seed_spread
+    assert resolve({"prompt": "x", "options": {"seed": 100, "num_images": 3, "seed_spread": True}}).seeds == seed_rules.spread_seeds(100, 3)
 
 
 def test_resolve_transparent_wraps_prompt_but_keeps_user_prompt():

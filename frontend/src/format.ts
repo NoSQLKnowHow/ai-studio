@@ -67,10 +67,14 @@ export function sizeText(run: ImageRun): string {
   return width && height ? `${width}×${height}` : "auto size";
 }
 
+/** The seeds of a run, as the card says them. A run of several pictures made since 1.32 has the seed asked for and others far from it (DESIGN.md §57), so "123–126" would be untrue of it: it says the seed
+ *  and how many others there are (each picture's own seed is on its thumbnail's label and in the viewer). A run made before 1.32 has no `seed_spread` and its pictures really are `seed`, `seed + 1`, ... */
 export function seedText(run: ImageRun): string {
   const first = run.options.seed;
   const n = run.options.num_images;
-  return n > 1 ? `seeds ${first}–${first + n - 1}` : `seed ${first}`;
+  if (n <= 1) return `seed ${first}`;
+  if (run.options.seed_spread === true) return `seed ${first} and ${n - 1} ${n - 1 === 1 ? "other" : "others"}`;
+  return `seeds ${first}–${first + n - 1}`;
 }
 
 // A prompt cut to one line of at most `max` characters, for a toast

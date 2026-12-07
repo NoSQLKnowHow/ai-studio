@@ -147,13 +147,37 @@ describe("reuse and retry", () => {
   });
 
   it("retry repeats the exact request, seed included", () => {
-    const run = makeRun({ options: { width: 1024, height: 768, steps: 25, seed: 777, seed_was_random: true, num_images: 2,
+    const run = makeRun({ options: { width: 1024, height: 768, steps: 25, seed: 777, seed_was_random: true, seed_spread: true, num_images: 2,
       negative_prompt: "blurry", cfg_scale: 4, transparent: false } });
     expect(retryRequest(run)).toEqual({
       mode: "generate",
       prompt: run.prompt,
       options: { width: 1024, height: 768, steps: 25, seed: 777, num_images: 2, negative_prompt: "blurry", cfg_scale: 4, transparent: false, draft: false },
     });
+  });
+});
+
+// How a run's pictures get their seeds changed in 1.32 (DESIGN.md §57, criteria 656 and 657): the first has the seed asked for and the others are far from it, where before they were `seed`,
+// `seed + 1`, ... The rule a run used is part of its recipe, so a repeat that must make the same pictures (Retry, Regenerate larger) of a run made before the change asks the server for the old rule.
+// A run made since says so in its record and needs nothing said; one picture is the same under both rules and the request stays what it always was.
+describe("the seeds of an older run are kept when it is repeated (DESIGN.md §57)", () => {
+  const several = (over: Record<string, unknown> = {}) => makeRun({ options: { ...makeRun().options, seed: 100, num_images: 4, ...over } });
+
+  it("Retry of an older run of several pictures asks for the rule it was made with", () => {
+    expect(retryRequest(several()).options.seed_spread).toBe(false); // (its record has no `seed_spread`)
+    expect(retryRequest(several({ seed_spread: false })).options.seed_spread).toBe(false); // and a run that was itself such a repeat goes on asking
+  });
+
+  it("Retry of a run made since says nothing of it, and neither does one picture", () => {
+    expect(retryRequest(several({ seed_spread: true }))).not.toHaveProperty("options.seed_spread");
+    expect(retryRequest(several({ num_images: 1 }))).not.toHaveProperty("options.seed_spread");
+  });
+
+  it("the new run's request carries it only when it is false, never as a hidden true", () => {
+    for (const run of [several(), several({ seed_spread: true }), several({ num_images: 1 })]) {
+      const sent = retryRequest(run).options.seed_spread;
+      expect(sent === undefined || sent === false).toBe(true);
+    }
   });
 });
 
@@ -408,7 +432,7 @@ describe("regenerate larger (DESIGN.md §23)", () => {
   describe("the run it sends", () => {
     it("is the full size and steps, with the same prompt, seed and everything else, as an ordinary run", () => {
       const run = smallRun({
-        seed: 777, num_images: 3, negative_prompt: "blurry", cfg_scale: 4, transparent: true, steps: 12,
+        seed: 777, seed_spread: true, num_images: 3, negative_prompt: "blurry", cfg_scale: 4, transparent: true, steps: 12,
         full: { width: 1792, height: 1024, steps: 35 }, width: 896, height: 512,
       }, { prompt: "a lighthouse, but kinder" });
       expect(largerRequest(run)).toEqual({
@@ -422,6 +446,17 @@ describe("regenerate larger (DESIGN.md §23)", () => {
       expect(largerRequest(draft)?.options).toMatchObject({ seed: 123456789, num_images: 1, draft: false, steps: 40, width: 2048, height: 2048 });
     });
 
+    it("of a run made before 1.32 with several pictures asks for the seeds it had; of one picture or of a newer run, nothing extra (DESIGN.md §57)", () => {
+      expect(largerRequest(smallRun({ seed: 50, num_images: 3 }))?.options.seed_spread).toBe(false);
+      expect(largerRequest(smallRun({ seed: 50, num_images: 1 }))).not.toHaveProperty("options.seed_spread");
+      expect(largerRequest(smallRun({ seed: 50, num_images: 3, seed_spread: true }))).not.toHaveProperty("options.seed_spread");
+    });
+
+    it("of ONE picture of an older run has that picture's own seed and nothing about a rule, whatever the rule was", () => {
+      expect(largerRequest(smallRun({ seed: 50, num_images: 3 }), { seed: 52 })?.options).toMatchObject({ seed: 52, num_images: 1 });
+      expect(largerRequest(smallRun({ seed: 50, num_images: 3 }), { seed: 52 })).not.toHaveProperty("options.seed_spread");
+    });
+
     it("carries no full size of its own, so it has no button in turn", () => {
       expect(largerRequest(smallRun())?.options).not.toHaveProperty("full");
     });
@@ -433,7 +468,7 @@ describe("regenerate larger (DESIGN.md §23)", () => {
   });
 
   describe("from the viewer: one image (DESIGN.md §24.1)", () => {
-    const several = () => smallRun({ seed: 1000, num_images: 3, negative_prompt: "blurry", cfg_scale: 4, transparent: true });
+    const several = () => smallRun({ seed: 1000, seed_spread: true, num_images: 3, negative_prompt: "blurry", cfg_scale: 4, transparent: true });
 
     it("uses the seed of the image being viewed and a single image; nothing else differs from the run's request", () => {
       const run = several();

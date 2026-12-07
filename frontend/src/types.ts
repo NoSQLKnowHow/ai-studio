@@ -34,6 +34,7 @@ export interface RunOptionsSnapshot {
   local_edit?: LocalEdit | null; // Edit only: only the region the mask marks was changed (DESIGN.md §48); absent on every other run
   image_model?: string; // the id of the image model when it was not the studio's own, Qwen-Image 2.1 (DESIGN.md §52.5); absent on every run of that one, so on every run made before 1.32
   look?: { id: string; name: string }; // the saved look whose words were added to the prompt (DESIGN.md §53.4); absent on a run made without one
+  seed_spread?: boolean; // which rule gave the pictures their seeds (DESIGN.md §57): true = the first has the seed above and the others far from it and from each other; false or ABSENT = `seed`, `seed + 1`, ... (every run made before 1.32)
 }
 
 /** A local edit as the server records it: which picture of the edit was edited (1-based), and the edge (pixels of that picture beyond the marked line that are the model's, and the fade after). */
@@ -900,6 +901,7 @@ export interface CreateRunBody {
     local_edit?: LocalEdit; // Edit only: change only the region the mask (the last image, role `mask`) marks
     image_model?: string; // Generate only: which image model (DESIGN.md §52); absent = the studio's own, Qwen-Image 2.1
     look_id?: string; // a saved look whose words the server adds to the prompt (DESIGN.md §53)
+    seed_spread?: boolean; // absent = the spread rule of 1.32 (DESIGN.md §57); false only to repeat a run made before it exactly, with its consecutive seeds
   };
 }
 

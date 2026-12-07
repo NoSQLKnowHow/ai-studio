@@ -407,10 +407,17 @@ export function largerRequest(run: ImageRun, image?: { seed: number }): CreateRu
       cfg_scale: o.cfg_scale,
       transparent: o.transparent,
       draft: false,
+      ...(!image && olderSeeds(o) ? { seed_spread: false } : {}), // the whole run again: its pictures keep the seeds they had (a single picture has its own seed, whatever the rule)
       ...(o.image_model ? { image_model: o.image_model } : {}), // the larger picture is made by the model that made the small one
       ...(o.look ? { look_id: o.look.id } : {}), // in the look it was made in
     },
   };
+}
+
+/** Whether a run's pictures got their seeds by the rule of before 1.32 (`seed`, `seed + 1`, ...) and there are several of them (DESIGN.md §57): then a repeat that must be the same pictures (Retry,
+ *  Regenerate larger) asks the server for that rule again with `seed_spread: false`. One picture is the same under both rules, so nothing is sent for it and the request is what it always was. */
+function olderSeeds(options: ImageRun["options"]): boolean {
+  return options.num_images > 1 && options.seed_spread !== true;
 }
 
 /** The preset and scale that give exactly this size, preferring 100%, so "1:1 at 50%" comes back as that. */
@@ -522,6 +529,7 @@ export function retryRequest(run: ImageRun): WithVariation<CreateRunBody> {
       transparent: o.transparent,
       draft: o.draft === true,
       ...(o.full ? { full: o.full } : {}), // so the retried run gets its Regenerate larger button too
+      ...(olderSeeds(o) ? { seed_spread: false } : {}), // a retry is the same pictures: a run made before 1.32 gets its consecutive seeds again (DESIGN.md §57)
       ...(o.resolution ? { resolution: o.resolution } : {}),
       ...(o.shape_from ? { shape_from: o.shape_from } : {}),
       ...(o.local_edit ? { local_edit: o.local_edit } : {}), // a retried local edit is a local edit (its mask is among the inputs, sent again with its role)
