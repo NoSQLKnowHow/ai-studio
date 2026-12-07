@@ -68,6 +68,26 @@ def script(messages: list[dict[str, Any]], think: Optional[bool], schema: Option
         found = re.search(r"^(?:Words|Title): (.*)$", users[-1]["content"], flags=re.M)
         picked = [w for w in re.findall(r"[a-z]{4,}", (found.group(1) if found else "").lower())]
         return {"tags": [*dict.fromkeys(picked)][:3] + ["scripted"]}
+    props = set(schema.get("properties", {})) if schema else set()
+    # the look, the Creative director and Story to screen (DESIGN.md §53 to §56): the same answer for the same words, shaped like what the real model is asked for
+    if props == {"style", "character"}:
+        seen = sum(len(m.get("images") or []) for m in messages)
+        return {"style": f"soft natural light, muted colours, film grain (scripted, {seen} picture{'s' if seen != 1 else ''} seen)", "character": "a young woman with short red hair in a green coat"}
+    if "directions" in props:
+        goal = (re.search(r"^What the person wants: (.*)$", users[-1]["content"], flags=re.M) or [None, "an idea"])[1]
+        count = int((re.search(r"Write (\d+) different directions", users[-1]["content"]) or [None, "3"])[1])
+        views = ("seen from far away at dusk", "in close detail in the morning light", "from a low angle in a storm", "in the quiet of winter")
+        return {"directions": [{"title": f"Direction {n}", "prompt": f"{goal}, {views[(n - 1) % len(views)]}", "negative": "blur" if n == 1 else ""} for n in range(1, count + 1)]}
+    if "score" in props:
+        # a score from the words of the picture's prompt, so that it is the same every time and differs between directions
+        words = (re.search(r"^The words used to make this picture \(round \d+\): (.*)$", users[-1]["content"], flags=re.M) or [None, ""])[1]
+        score = 3 + sum(ord(c) for c in words) % 7
+        return {"score": score, "strengths": "The light is good.", "problems": "The subject could be clearer.", "next_prompt": (words + ", clearer subject").strip(", ")}
+    if "scenes" in props:
+        idea = (re.search(r"^The idea: (.*)$", users[-1]["content"], flags=re.M) or [None, "an idea"])[1]
+        count = int((re.search(r"Write (\d+) scenes", users[-1]["content"]) or [None, "5"])[1])
+        return {"title": " ".join(idea.split()[:4]).capitalize(), "scenes": [{"title": f"Scene {n}", "caption": f"Part {n} of the story.", "prompt": f"{idea}, part {n}, the same hero in a green coat", "negative": ""}
+                                                                          for n in range(1, count + 1)]}
     last = users[-1]["content"]
     kind = (_KIND.search(system) or [None, "images"])[1]
     markers = {m.group(1): m.group(2) for m in _MARKER.finditer(last)}

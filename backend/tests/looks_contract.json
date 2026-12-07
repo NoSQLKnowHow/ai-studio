@@ -1,0 +1,14 @@
+{
+  "_about": "How a look's words are added to a prompt (DESIGN.md §53.2). Read by backend/tests/test_looks.py (against studio/looks.py compose) and by frontend/src/looks.test.ts (against looks.ts compose): the two must write the same text for the same words, because the page shows 'what will be sent' and the server sends it.",
+  "compose": [
+    {"why": "both a character and a style: the prompt, then the character, then the style", "prompt": "a lighthouse at dusk", "look": {"style": "soft film light, muted colours", "character": "an old keeper in a yellow coat"}, "expect": "a lighthouse at dusk. An old keeper in a yellow coat. Soft film light, muted colours."},
+    {"why": "a prompt that ends in a full stop keeps its own", "prompt": "A quiet harbour.", "look": {"style": "watercolour", "character": ""}, "expect": "A quiet harbour. Watercolour."},
+    {"why": "a prompt that ends in ! or ? is not given a second mark", "prompt": "Who is there?", "look": {"style": "noir", "character": ""}, "expect": "Who is there? Noir."},
+    {"why": "a piece that already ends in a full stop is not given another", "prompt": "a cat", "look": {"style": "ink on paper.", "character": "a small grey cat!"}, "expect": "a cat. A small grey cat! Ink on paper."},
+    {"why": "white space in a piece is made single", "prompt": "a cat", "look": {"style": "  ink \n  on paper ", "character": ""}, "expect": "a cat. Ink on paper."},
+    {"why": "an empty look adds nothing, and the prompt is not touched", "prompt": "a cat  ", "look": {"style": "", "character": "  "}, "expect": "a cat  "},
+    {"why": "no look is the prompt unchanged", "prompt": "a cat", "look": null, "expect": "a cat"},
+    {"why": "an empty prompt is the look's words alone", "prompt": "   ", "look": {"style": "ink", "character": "a cat"}, "expect": "A cat. Ink."},
+    {"why": "a prompt with an ellipsis is complete", "prompt": "and then…", "look": {"style": "ink", "character": ""}, "expect": "and then… Ink."}
+  ]
+}

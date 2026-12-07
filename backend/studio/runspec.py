@@ -15,10 +15,12 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import imagemodels
+from . import looks as looks_mod
 from . import presets as P
 from . import vector as V
 from . import musicmodels as music_models
 from .config import Settings
+from .docstore import DocStore, valid_id
 from .localedit import EDGE_CAP, FEATHER_DEFAULT, GROW_DEFAULT, words_with_hint
 from .video import registry as video_registry
 from .video.options import ONLY_FOR_VIDEO, VideoSpec, check_video
@@ -63,6 +65,7 @@ class RunOptions(BaseModel):
     shape_from: Optional[int] = None  # Edit only: 1-based number of the image the result's shape follows (Size on Auto)
     local_edit: Optional[LocalEditOptions] = None  # Edit only: change only the region the mask input marks (DESIGN.md §48)
     image_model: Optional[str] = None  # Generate only: which image model (`imagemodels`); absent = the studio's own, Qwen-Image 2.1 (DESIGN.md §52)
+    look_id: Optional[str] = None  # Generate and Edit: a saved look whose words are added to the prompt (DESIGN.md §53); the run records which
     draft: bool = False  # a small, quick try of the prompt (DESIGN.md §22.2): limited by the server, runs ahead of the queue
     full: Optional[FullSize] = None  # Generate only: the size and steps this run stands in for (DESIGN.md §23.1)
     duration: Optional[int] = None  # Music only: the most seconds of music to make; the model may stop sooner (DESIGN.md §26.3)
@@ -175,6 +178,7 @@ class ResolvedRun:
     draft: bool = False
     full: Optional[FullSize] = None
     local_edit: Optional[LocalEditOptions] = None  # Edit: only the region the mask marks changes (§48); `effective_prompt` then has the hint for the model
+    look: Optional[dict[str, str]] = None  # Generate and Edit: the look the run was made in, `{"id", "name"}` (DESIGN.md §53); its words are already in `effective_prompt`
     image_model: str = ""  # Generate: the id of the image model when it is not the studio's own, "" for Qwen-Image 2.1 (§52): every run made before 1.32, and every run that names none, is ""
     lyrics: Optional[str] = None  # Music: what the user wrote, None for an instrumental track
     duration: Optional[int] = None  # Music: seconds, an upper bound
@@ -254,6 +258,7 @@ class ResolvedRun:
             "full": self.full.model_dump() if self.full else None,
             **({"local_edit": self.local_edit.model_dump()} if self.local_edit else {}),  # only a local edit has it (§48.4): every other run's record is what it always was
             **({"image_model": self.image_model} if self.image_model else {}),  # only a run of another model has it (§52.5): a Qwen-Image 2.1 run's record is what it always was
+            **({"look": self.look} if self.look else {}),  # only a run made in a look has it (§53.4)
         }
 
 
@@ -275,7 +280,7 @@ def _vector_only_errors(sent: set[str]) -> list[tuple[tuple[Any, ...], str]]:
 _MUSIC_FIELD_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 # Options that mean something for a picture and nothing for a track: sending one is a mistake the page should hear about.
 _NOT_FOR_MUSIC = ("width", "height", "num_images", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "local_edit",
-                  "draft", "full", "image_model")
+                  "draft", "full", "image_model", "look_id")
 
 
 def _resolve_music(req: RunCreate, settings: Settings) -> ResolvedRun:
@@ -353,7 +358,7 @@ def _resolve_music(req: RunCreate, settings: Settings) -> ResolvedRun:
 # Options that mean something for a picture or a track and nothing for a Vector run (DESIGN.md §31.12.5): its size is in millimetres, its guidance and
 # negative text are the studio's own, and the rest belong to Generate, Edit and Music.
 _NOT_FOR_VECTOR = ("width", "height", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "local_edit", "draft", "full", "duration", "tracks",
-                   "fields", "image_model")
+                   "fields", "image_model", "look_id")
 
 
 def _built_recipe(idea: str, options: V.VectorOptions, *, check_length: bool) -> V.Recipe:
@@ -527,8 +532,9 @@ def _resolve_video(req: RunCreate, settings: Settings) -> ResolvedRun:
     errors: list[tuple[Any, ...]] = list(problems)
     if req.lyrics is not None:
         errors.append((("lyrics",), "Lyrics are only used for music.", "value_error"))
-    if "image_model" in req.options.model_fields_set:
-        errors.append((("options", "image_model"), "Only used for Generate.", "value_error"))
+    for name in ("image_model", "look_id"):
+        if name in req.options.model_fields_set:
+            errors.append((("options", name), "Only used for Generate.", "value_error"))
     if errors or spec is None:
         raise RunRequestError(errors)
     return ResolvedRun(
@@ -590,6 +596,15 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
     negative = (opts.negative_prompt or "").strip() or None
     if negative and len(negative) > settings.max_prompt_chars:
         errors.append((("options", "negative_prompt"), f"The negative prompt is longer than {settings.max_prompt_chars} characters."))
+
+    look = None  # a saved look adds its words to the prompt (DESIGN.md §53): the prompt stays as typed, and what the model is sent is the two together
+    if opts.look_id is not None:
+        look = looks_mod.LookStore(DocStore(settings.data_dir / "looks")).get(opts.look_id) if valid_id(opts.look_id) else None
+        if look is None:
+            errors.append((("options", "look_id"), "That look is not there any more. Choose another, or none."))
+    words = looks_mod.compose(prompt, look) if prompt else prompt
+    if look is not None and prompt and len(words) > settings.max_prompt_chars:
+        errors.append((("options", "look_id"), f"The prompt and the look together are {len(words)} characters; the limit is {settings.max_prompt_chars}."))
 
     width, height = opts.width, opts.height
     if (width is None) != (height is None):
@@ -710,7 +725,7 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
     return ResolvedRun(
         mode=req.mode,
         prompt=prompt,
-        effective_prompt=(P.apply_transparent_format(prompt) if opts.transparent else words_with_hint(prompt, settings.local_edit_hint) if opts.local_edit else prompt),
+        effective_prompt=(P.apply_transparent_format(words) if opts.transparent else words_with_hint(words, settings.local_edit_hint) if opts.local_edit else words),
         negative_prompt=negative,
         width=width,
         height=height,
@@ -727,4 +742,5 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
         draft=opts.draft,
         full=opts.full,
         image_model="" if model.is_default else model.id,
+        look=None if look is None else {"id": look["id"], "name": look["name"]},
     )

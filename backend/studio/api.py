@@ -36,6 +36,7 @@ from .video import video_limits
 from .video.routes import add_routes as add_video_routes
 from .video.service import VideoRefused
 from .config import Settings
+from .creative import Creative, creative_limits, make_router as make_creative_router
 from .db import Database
 from .events import OVERFLOW, EventBus, format_sse
 from . import fourk as fourk_mod
@@ -258,10 +259,13 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             log.info("the prompts' word index was not in step with the prompts and has been rebuilt")
         app.state.upscale_slots = asyncio.Semaphore(UPSCALE_AT_ONCE)
         app.state.vector_png_slots = asyncio.Semaphore(VECTOR_PNG_AT_ONCE)
+        app.state.creative = Creative(settings, db, storage, jobs, app.state.builder)  # looks, the Creative director and Story to screen (DESIGN.md §53 to §56)
+        await app.state.creative.start()
         log.info("AI Studio %s ready (pipeline=%s, data=%s)", __version__, settings.pipeline, storage.root)
         try:
             yield
         finally:
+            await app.state.creative.stop()  # first: its loops make runs, and must not make one in the middle of the queue stopping
             await jobs.stop()
             db.close()
 
@@ -274,6 +278,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         openapi_url="/api/openapi.json",
     )
     app.add_middleware(SecurityMiddleware, allowed_hosts=settings.allowed_hosts)
+    app.include_router(make_creative_router())  # /api/looks, /api/director, /api/stories
 
     def jobs_of(request: Request) -> JobManager:
         return request.app.state.jobs
@@ -346,6 +351,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 },
             },
             "music": {**jobs.music_status(), "model": jobs.model_id_for("music")},
+            "creative": request.app.state.creative.status(),  # looks, the Creative director and Story to screen: what can work here and the numbers the forms keep to (DESIGN.md §53 to §56)
             "image_models": jobs.image_models_status(),  # the Images tab's choice of model (DESIGN.md §52.6): each model's limits, what it can do and whether it can run here
             "vector": jobs.vector_status(),  # the Vector tab (DESIGN.md §31.12.7): {available, reason, hint}, like `music`
             "speech": jobs.speech_status(),  # the Speech tab (DESIGN.md §38.9): {available, reason, hint, engines: [...]}
