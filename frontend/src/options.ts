@@ -2,6 +2,7 @@
 // (DESIGN.md §6). Every saved field is validated on its own, so a corrupt or outdated value can
 // only ever reset that one field to its default, never break the page.
 
+import { capsForModel, chosenModel, OWN_MODEL } from "./imagemodels";
 import type { Capabilities, CreateRunBody, FullSize, ImageMode, ImageRun, InputRef, LocalEdit, Mode, Range, WithVariation } from "./types";
 
 export const OPTIONS_KEY = "studio.options.v1";
@@ -26,6 +27,7 @@ export interface Size {
 }
 
 export interface Options {
+  imageModel: string; // which image model Generate uses: OWN_MODEL ("") for the studio's own, Qwen-Image 2.1, else a model's id (DESIGN.md §52); Edit and every other tab use the studio's own
   mode: ImageMode;
   aspect: string; // Generate's size: a preset name from the capabilities, or CUSTOM
   editAspect: string; // Edit's size: AUTO, a preset name, or CUSTOM (the width and height below are shared)
@@ -47,6 +49,7 @@ export interface Options {
  *  page has no size of its own to keep in step. Edit's size is Auto whatever the server's default is (§34.3). */
 export function defaultOptions(caps: Capabilities): Options {
   return {
+    imageModel: caps.chosen_model?.id ?? OWN_MODEL, // (capabilities fitted to a model, `capsForModel`, start the form on that model)
     mode: caps.modes.includes(caps.defaults.mode) ? caps.defaults.mode : "generate",
     aspect: caps.defaults.aspect_ratio,
     editAspect: AUTO,
@@ -114,13 +117,16 @@ export function sizeProblem(width: number, height: number, caps: Capabilities): 
   return null;
 }
 
-export function sanitizeOptions(raw: unknown, caps: Capabilities): { options: Options; repaired: boolean } {
-  const defaults = defaultOptions(caps);
+export function sanitizeOptions(raw: unknown, serverCaps: Capabilities): { options: Options; repaired: boolean } {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
-    return { options: defaults, repaired: raw !== null && raw !== undefined };
+    return { options: defaultOptions(serverCaps.base ?? serverCaps), repaired: raw !== null && raw !== undefined };
   }
   const r = raw as Record<string, unknown>;
   let repaired = false;
+  // The model comes first: every limit below is the chosen model's (DESIGN.md §52.6). A saved model that is gone, or that cannot run here now, is the studio's own, and that is not a repair worth a note.
+  const imageModel = typeof r.imageModel === "string" && chosenModel(serverCaps, r.imageModel) ? r.imageModel : OWN_MODEL;
+  const caps = capsForModel(serverCaps, imageModel);
+  const defaults = defaultOptions(caps);
   function pick<K extends keyof Options>(key: K, valid: (v: unknown) => boolean): Options[K] {
     if (!(key in r)) return defaults[key]; // a field added in a later version: just use its default
     if (valid(r[key])) return r[key] as Options[K];
@@ -129,6 +135,7 @@ export function sanitizeOptions(raw: unknown, caps: Capabilities): { options: Op
   }
   const { limits } = caps;
   const options: Options = {
+    imageModel,
     mode: pick("mode", (v) => typeof v === "string" && caps.modes.includes(v as Mode)),
     aspect: pick("aspect", (v) => v === CUSTOM || (typeof v === "string" && v in caps.aspect_ratios)),
     editAspect: pick("editAspect", (v) => v === AUTO || v === CUSTOM || (typeof v === "string" && v in caps.aspect_ratios)),
@@ -309,6 +316,7 @@ export function buildRequest(prompt: string, options: Options, caps: Capabilitie
       cfg_scale: supports.cfg_scale ? options.guidance : null,
       transparent: !!supports.transparent && options.transparent,
       ...fullSizeFor({ width, height }, { ...options, mode: "generate" }, caps),
+      ...(caps.chosen_model ? { image_model: caps.chosen_model.id } : {}), // only a run of another model names it (DESIGN.md §52.5): a run of the studio's own is the request it always was
     },
   };
 }
@@ -360,6 +368,7 @@ export function draftRequest(prompt: string, options: Options, caps: Capabilitie
       transparent: !!supports.transparent && options.transparent,
       draft: true,
       ...fullSizeFor({ width, height }, options, caps),
+      ...(caps.chosen_model ? { image_model: caps.chosen_model.id } : {}), // a draft is a quick try of the model that will make the picture
     },
   };
 }
@@ -393,6 +402,7 @@ export function largerRequest(run: ImageRun, image?: { seed: number }): CreateRu
       cfg_scale: o.cfg_scale,
       transparent: o.transparent,
       draft: false,
+      ...(o.image_model ? { image_model: o.image_model } : {}), // the larger picture is made by the model that made the small one
     },
   };
 }
@@ -411,16 +421,21 @@ function presetAndScale(width: number, height: number, caps: Capabilities): { as
 /** Reuse: everything the run used, seed locked, so a tweaked prompt is a fair comparison (decision #11). A draft is
  *  different: its small size, few steps and seed are not what you want next, so only the prompt-side options come back
  *  and your own size, steps and seed stay as they are (DESIGN.md §22.2). */
-export function optionsFromRun(run: ImageRun, caps: Capabilities, current: Options): Options {
+export function optionsFromRun(run: ImageRun, fitted: Capabilities, current: Options): Options {
+  const serverCaps = fitted.base ?? fitted;
+  if (run.mode === "edit") return editOptionsFromRun(run, capsForModel(serverCaps, OWN_MODEL), { ...current, imageModel: OWN_MODEL }); // (an edit is always the studio's own model's)
+  // Reuse goes back to the model the run was made with (DESIGN.md §52.5), and reads its size against that model's presets; one that is gone, or cannot run here now, is the studio's own.
+  const imageModel = chosenModel(serverCaps, run.options.image_model) ? (run.options.image_model as string) : OWN_MODEL;
+  const caps = capsForModel(serverCaps, imageModel);
   const { width, height } = run.options;
-  if (run.mode === "edit") return editOptionsFromRun(run, caps, current);
   const common = {
+    imageModel,
     mode: caps.modes.includes(run.mode) ? run.mode : current.mode,
     negativePrompt: run.options.negative_prompt ?? "",
     guidance: run.options.cfg_scale,
     transparent: run.options.transparent,
   };
-  if (run.options.draft) return sanitizeOptions({ ...current, ...common }, caps).options;
+  if (run.options.draft) return sanitizeOptions({ ...current, ...common }, serverCaps).options;
   const match = width && height ? presetAndScale(width, height, caps) : null;
   const merged: Options = {
     ...current,
@@ -434,7 +449,7 @@ export function optionsFromRun(run: ImageRun, caps: Capabilities, current: Optio
     seed: run.options.seed,
     numImages: run.options.num_images,
   };
-  return sanitizeOptions(merged, caps).options; // clamp to whatever today's limits are
+  return sanitizeOptions(merged, serverCaps).options; // clamp to whatever today's limits are
 }
 
 /** Reuse of an Edit run: the same options, with Size back on Auto if the run had no size, and the resolution it
@@ -459,6 +474,22 @@ function editOptionsFromRun(run: ImageRun, caps: Capabilities, current: Options)
     numImages: run.options.num_images,
   };
   return sanitizeOptions(merged, caps).options;
+}
+
+/** Choose another image model for Generate (DESIGN.md §52.6). What belongs to the model starts again from its own defaults (the shape is its default shape, the steps its usual number, the guidance
+ *  its own, a custom size its default size), because Qwen's 40 steps and 2752×1536 are not what another model is good at; what belongs to the person stays (the seed, how many pictures, the scale,
+ *  the negative words if the model takes any). Edit goes back to Generate when the model cannot edit. Choosing the studio's own model is `OWN_MODEL`. */
+export function changeModel(options: Options, id: string, serverCaps: Capabilities): Options {
+  const caps = capsForModel(serverCaps, id);
+  const fresh = defaultOptions(caps);
+  return sanitizeOptions({
+    ...options,
+    imageModel: fresh.imageModel,
+    mode: caps.modes.includes(options.mode) ? options.mode : "generate",
+    aspect: fresh.aspect, customWidth: fresh.customWidth, customHeight: fresh.customHeight, steps: fresh.steps, guidance: null,
+    transparent: caps.supports.transparent ? options.transparent : false,
+    negativePrompt: caps.supports.negative_prompt ? options.negativePrompt : "",
+  }, serverCaps).options;
 }
 
 /** Retry: exactly the same request again, same seed included. A variation keeps its link (DESIGN.md §43.4, criterion 339) while the run it came from is still in the history: the server
@@ -487,6 +518,7 @@ export function retryRequest(run: ImageRun): WithVariation<CreateRunBody> {
       ...(o.resolution ? { resolution: o.resolution } : {}),
       ...(o.shape_from ? { shape_from: o.shape_from } : {}),
       ...(o.local_edit ? { local_edit: o.local_edit } : {}), // a retried local edit is a local edit (its mask is among the inputs, sent again with its role)
+      ...(o.image_model ? { image_model: o.image_model } : {}), // a retried run of another model is a run of that model
     },
   };
 }

@@ -137,6 +137,7 @@ COPY backend/studio /app/backend/studio
 COPY docker/ /app/docker/
 COPY scripts/minimax_music.py /app/scripts/minimax_music.py
 COPY scripts/convert_stable_audio_3.py /app/scripts/convert_stable_audio_3.py
+COPY scripts/check_image_model.py /app/scripts/check_image_model.py
 COPY --from=ui /ui/dist /app/static
 
 # qwen-tts imports torchaudio at the top of a module that only its old 25 Hz tokenizer uses, and NVIDIA's image has no torchaudio for the Spark, so without this the whole library

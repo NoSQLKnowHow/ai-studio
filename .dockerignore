@@ -20,10 +20,11 @@ outputs
 *.sqlite
 .DS_Store
 
-# not needed in the image, except the two music scripts the Dockerfile copies: the MiniMax example, and the one-time Stable Audio conversion (a missing line here fails the build at its COPY)
+# not needed in the image, except the three scripts the Dockerfile copies: the MiniMax example, the one-time Stable Audio conversion, and the image-model check (a missing line here fails the build at its COPY)
 scripts/*
 !scripts/minimax_music.py
 !scripts/convert_stable_audio_3.py
+!scripts/check_image_model.py
 docs
 backend/tests
 README.md

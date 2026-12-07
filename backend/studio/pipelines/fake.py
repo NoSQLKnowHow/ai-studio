@@ -31,11 +31,12 @@ import re
 import sys
 import textwrap
 import time
-from typing import Any
+from typing import Any, Optional
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .. import presets as P
+from ..imagemodels import ImageModel
 from .progress import fake_load, fake_plan
 from .base import ImageJob, OutOfMemory, PipelineError, PipelineLoadError, StepCallback, load_inputs
 
@@ -54,7 +55,7 @@ def _font(size: int) -> ImageFont.ImageFont:
 
 
 def render_fake_image(
-    *, prompt: str, width: int, height: int, seed: int, index: int, count: int, steps: int, transparent: bool
+    *, prompt: str, width: int, height: int, seed: int, index: int, count: int, steps: int, transparent: bool, label: str = ""
 ) -> Image.Image:
     rng = random.Random(seed)
     c1 = tuple(rng.randrange(30, 226) for _ in range(3))
@@ -79,7 +80,7 @@ def render_fake_image(
     pad = font_size
     chars_per_line = max(16, int((width - 4 * pad) / (font_size * 0.55)))
     lines = [
-        "FAKE PIPELINE - test image",
+        f"FAKE PIPELINE{f' ({label})' if label else ''} - test image",  # (another model's name is in the title, so a test can tell whose picture it is: DESIGN.md §52.4)
         f"image {index + 1}/{count}  seed {seed}  {width}x{height}  {steps} steps",
         "",
         *textwrap.wrap(prompt, chars_per_line)[:8],
@@ -148,15 +149,22 @@ class FakePipeline:
     SUPPORTS = {"negative_prompt": True, "cfg_scale": True, "step_progress": True, "transparent": True, "edit": True,
                 "resolution": True}
 
-    def __init__(self, step_delay_ms: int = 30, load_delay_ms: int = 200, fake_repo: str = "fake/image"):
+    def __init__(self, step_delay_ms: int = 30, load_delay_ms: int = 200, fake_repo: str = "fake/image", model: Optional[ImageModel] = None):
         self.step_delay = step_delay_ms / 1000
         self.load_delay = load_delay_ms / 1000
-        self.fake_repo = fake_repo  # where STUDIO_FAKE_DOWNLOAD_MB makes its pretend download (DESIGN.md section 39)
+        self.profile = model  # another image model than the studio's own (DESIGN.md §52): it makes pictures from text only, and says so in the picture
+        self.fake_repo = model.repo if model is not None else fake_repo  # where STUDIO_FAKE_DOWNLOAD_MB makes its pretend download (DESIGN.md section 39)
         self._failed_once = False
 
     @classmethod
-    def probe(cls) -> dict[str, Any]:
-        return {"pipeline": cls.name, "supports": dict(cls.SUPPORTS), "device": {"name": "fake (no GPU used)"}}
+    def supports_of(cls, model: Optional[ImageModel] = None) -> dict[str, bool]:
+        if model is None:
+            return dict(cls.SUPPORTS)
+        return {**cls.SUPPORTS, "negative_prompt": model.negative_prompt, "cfg_scale": model.guidance is not None, "transparent": False, "edit": False, "resolution": False}
+
+    @classmethod
+    def probe(cls, model: Optional[ImageModel] = None) -> dict[str, Any]:
+        return {"pipeline": cls.name, "supports": cls.supports_of(model), "device": {"name": "fake (no GPU used)"}}
 
     def _load_delay(self) -> float:
         raw = os.environ.get("STUDIO_FAKE_LOAD_DELAY_MS", "").strip()
@@ -176,12 +184,14 @@ class FakePipeline:
                 hint="Unset STUDIO_FAKE_LOAD_FAIL to let the fake pipeline load.",
             )
         fake_load(self.fake_repo, self._load_delay())  # waits, and downloads while it waits if STUDIO_FAKE_DOWNLOAD_MB says so
-        return {"pipeline": self.name, "supports": dict(self.SUPPORTS)}
+        return {"pipeline": self.name, "supports": self.supports_of(self.profile)}
 
     def download_plan(self) -> Any:
         return fake_plan(self.fake_repo)
 
     def generate(self, job: ImageJob, index: int, seed: int, on_step: StepCallback) -> Image.Image:
+        if self.profile is not None and job.mode != "generate":
+            raise PipelineError(f"{self.profile.name} makes pictures from text only; {job.mode} needs the studio's own model.")
         active = {kind for kind, at in parse_directives(job.prompt) if at is None or at == index}
         inputs = load_inputs(job.input_paths) if job.input_paths else []
         for step in range(1, job.steps + 1):
@@ -198,7 +208,7 @@ class FakePipeline:
             width, height = P.calculate_dimensions(resolution * resolution, inputs[-1].width / inputs[-1].height)
         image = render_fake_image(
             prompt=job.prompt, width=width or 1024, height=height or 1024, seed=seed, index=index,
-            count=len(job.seeds), steps=job.steps, transparent=job.transparent,
+            count=len(job.seeds), steps=job.steps, transparent=job.transparent, label=self.profile.name if self.profile is not None else "",
         )
         return draw_input_strip(image, inputs) if inputs else image
 

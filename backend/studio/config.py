@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Mapping, Optional
 from urllib.parse import urlsplit
 
+from . import imagemodels as image_models
 from . import musicmodels as music_models
 
 PIPELINES = ("real", "fake")
@@ -58,6 +59,8 @@ class Settings:
     edit_warn_units: int = 8  # an edit costing more "units" (images x (resolution/1024)^2) gets a warning; 0 = never (DESIGN.md §21.4)
     min_free_gb: Optional[float] = None  # None = memory pre-flight check off (set after measuring, M2)
     cpu_offload: bool = False
+    image_models_dir: Optional[Path] = None  # where the person's own image-model manifests are (DESIGN.md §52.3); None = `image-models` in the data folder
+    image_libs: Optional[Path] = None  # the folder holding the diffusers that a manifest's "libs" names, one folder each (§52.7); None = no model has its own
     # "Variations of this picture" (DESIGN.md §43.3): off until a Spark experiment (§43.9) has shown that the editing model makes a recognisable variation of a
     # picture. While it is off the dialog shows the choice greyed with a reason, and the server refuses a run that asks for it.
     variations_from_picture: bool = False
@@ -146,6 +149,16 @@ class Settings:
     def builder_configured(self) -> bool:
         """Whether the Prompt builder has what it needs to talk to a model: an address and a model name, or the scripted model of the tests."""
         return self.builder_llm == "fake" or bool(self.ollama_url and self.ollama_model)
+
+    @property
+    def image_models_folder(self) -> Path:
+        """The folder the person's image-model manifests are read from: STUDIO_IMAGE_MODELS_DIR, else `image-models` in the data folder (which is the `./data` folder of the host)."""
+        return self.image_models_dir if self.image_models_dir is not None else self.data_dir / "image-models"
+
+    def image_registry(self) -> "image_models.Registry":
+        """The image models this server offers (DESIGN.md §52): Qwen-Image-2.1 from STUDIO_MODEL, the studio's own manifests, then the person's. Read once and kept until
+        `image_models.forget()` (the Images tab's Look again), so a request does not read the disk; Settings is frozen and has no place of its own for it."""
+        return image_models.load_cached(str(self.image_models_folder), self.model, self.min_free_gb)
 
     def music_repo_for(self, model_id: str = "") -> str:
         """The Hugging Face id (or folder) the music model `model_id` is loaded from; an empty id is the default model (DESIGN.md §51.3)."""
@@ -404,6 +417,8 @@ class Settings:
             music_max_seconds=integer("STUDIO_MUSIC_MAX_SECONDS", cls.music_max_seconds, 10, 600),
             music_max_tracks=integer("STUDIO_MUSIC_MAX_TRACKS", cls.music_max_tracks, 1, 8),
             music_libs=Path(env["STUDIO_MUSIC_LIBS"]).expanduser() if env.get("STUDIO_MUSIC_LIBS", "").strip() else None,
+            image_models_dir=Path(env["STUDIO_IMAGE_MODELS_DIR"]).expanduser() if env.get("STUDIO_IMAGE_MODELS_DIR", "").strip() else None,
+            image_libs=Path(env["STUDIO_IMAGE_LIBS"]).expanduser() if env.get("STUDIO_IMAGE_LIBS", "").strip() else None,
             upscaler_model=Path(env["STUDIO_UPSCALER_MODEL"]).expanduser() if env.get("STUDIO_UPSCALER_MODEL", "").strip() else None,
             upscaler_device=upscaler_device,
             vector_job_command=vector_job_command,

@@ -34,6 +34,20 @@ def _real_music(engine: str) -> Any:
     return RealMusicPipeline
 
 
+def _image_profile(engine: str, engine_config: Any) -> Any:
+    """The profile of the image model a worker holds (`imagemodels.ImageModel`), from what the server told it (`--engine-config`, DESIGN.md §52.4): the worker never reads the person's
+    folder itself. Raises ValueError when the server did not say, or said something that is not a profile of the model it was started for."""
+    from ..imagemodels import ImageModel
+
+    try:
+        model = ImageModel.from_dict(engine_config or {})
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"The image model {engine!r} was started without its profile ({type(exc).__name__}: {exc}).") from exc
+    if model.id != engine:
+        raise ValueError(f"The image model {engine!r} was given the profile of {model.id!r}.")
+    return model
+
+
 def probe_pipeline(name: str, kind: str = "image", engine: str = "", engine_config: Any = None) -> dict[str, Any]:
     """Cheap capability check without loading weights. Raises PipelineError. A speech or video worker is asked about one engine (DESIGN.md §38.3, §46.6); a video engine is also given
     what the server says of its environment (`engine_config`, as `Settings.video_engine_config` makes it)."""
@@ -52,6 +66,15 @@ def probe_pipeline(name: str, kind: str = "image", engine: str = "", engine_conf
 
             return FakeMusicPipeline.probe(engine)
         return _real_music(engine).probe()
+    if engine:  # another image model than the studio's own (DESIGN.md §52): its profile is what the server says of it in `engine_config`
+        model = _image_profile(engine, engine_config)
+        if name == "fake":
+            from .fake import FakePipeline
+
+            return FakePipeline.probe(model)
+        from .diffusers_image import probe_model
+
+        return probe_model(model)
     if name == "fake":
         from .fake import FakePipeline
 
@@ -85,6 +108,17 @@ def make_pipeline(name: str, *, model: str, cpu_offload: bool, hub_mode: str, fa
             return FakeMusicPipeline(step_delay_ms=fake_step_delay_ms, engine=engine)
         if name == "real":
             return _real_music(engine)(model, hub_mode=hub_mode)
+        raise ValueError(f"Unknown pipeline {name!r}")
+    if engine:  # another image model than the studio's own (DESIGN.md §52)
+        model = _image_profile(engine, engine_config)
+        if name == "fake":
+            from .fake import FakePipeline
+
+            return FakePipeline(step_delay_ms=fake_step_delay_ms, model=model)
+        if name == "real":
+            from .diffusers_image import DiffusersImagePipeline
+
+            return DiffusersImagePipeline(model, cpu_offload=cpu_offload, hub_mode=hub_mode)
         raise ValueError(f"Unknown pipeline {name!r}")
     if name == "fake":
         from .fake import FakePipeline

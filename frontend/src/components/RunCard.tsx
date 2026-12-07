@@ -9,6 +9,7 @@ import { AlertIcon, AnimateIcon, CopyIcon, DownloadIcon, EditIcon, EnlargeIcon, 
 import { canMoreLikeThis, countChip, familyOf, sourceChip } from "../variations";
 import { ProjectMenu, projectOf, type ProjectControls } from "./ProjectMenu";
 import { loadView } from "../loadProgress";
+import { useImageModelNames } from "../ImageModelNamesContext";
 import { masterDownload, previewDownloadTitle } from "../master";
 import { LoadProgressView } from "./LoadProgress";
 
@@ -134,6 +135,7 @@ function Media({ run, offset, onOpenImage }: { run: ImageRun; offset: number; on
 }
 
 export function RunCard({ run, now, workerState, worker, canEdit, making4k, enlarging, enlargeWaiting, transient, viewScope, projects, upscaler, onReuse, onRegenerateLarger, onMake4K, onEnlarge, onEditThis, canAnimate, onAnimateThis, onRetry, onCancel, onToggleKeep, onRestore, onDelete, onCopy, onOpenImage, onMoreLikeThis, onShowFamily }: Props) {
+  const modelNames = useImageModelNames();
   const [expanded, setExpanded] = useState(false);
   // The two chips of a variation (§43.4): where it came from, and how many it has. Each opens the family, which is the first run and everything made from it.
   const fromChip = sourceChip(run);
@@ -171,6 +173,8 @@ export function RunCard({ run, now, workerState, worker, canEdit, making4k, enla
           {/* a run in the bin says so */}
           {inBin && <span className="badge badge-deleted"><TrashIcon /> Deleted</span>}
           {run.options.draft && <span className="badge badge-draft" title="A small, quick try. The full-size image will look different.">Draft</span>}
+          {/* a run of another image model than the studio's own says which (DESIGN.md §52.6); a run of the studio's own has no chip, as before */}
+          {run.options.image_model && <span className="badge badge-model" data-chip="image-model" title={`Made with ${modelNames[run.options.image_model] ?? run.options.image_model}, not the studio's own model.`}>{modelNames[run.options.image_model] ?? run.options.image_model}</span>}
           {run.mode === "edit" && <span className="badge">Edit</span>}
           {run.options.transparent && <span className="badge">Transparent</span>}
           {/* where a variation came from, and how many variations this run has: each shows the family (the first run and what was made from it) */}

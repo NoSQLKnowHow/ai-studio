@@ -31,6 +31,7 @@ export interface RunOptionsSnapshot {
   shape_from?: number | null; // Edit with Size on Auto: the 1-based image the result follows, when one was chosen
   roles?: InputRole[]; // the inputs' roles, in order (Edit)
   local_edit?: LocalEdit | null; // Edit only: only the region the mask marks was changed (DESIGN.md §48); absent on every other run
+  image_model?: string; // the id of the image model when it was not the studio's own, Qwen-Image 2.1 (DESIGN.md §52.5); absent on every run of that one, so on every run made before 1.32
 }
 
 /** A local edit as the server records it: which picture of the edit was edited (1-based), and the edge (pixels of that picture beyond the marked line that are the model's, and the fade after). */
@@ -744,6 +745,41 @@ export interface UpscalerStatus {
   max_enlargement: number;
 }
 
+/** One image model as the server lists it (DESIGN.md §52.6): who it is, its licence, the limits the form must keep to, what it can do, and whether it can run here. */
+export interface ImageModelInfo {
+  id: string;
+  name: string;
+  default: boolean; // the studio's own model, Qwen-Image 2.1
+  source: "built-in" | "shipped" | "yours";
+  file: string;
+  repo: string;
+  model: string; // what the Model filter calls its runs (`run.model_id`)
+  licence: string;
+  licence_url: string;
+  gated: boolean;
+  size_gb: number;
+  notes: string;
+  aspect_ratios: Record<string, [number, number]>;
+  default_aspect: string;
+  size: Range & { multiple: number; max_pixels: number };
+  steps: Range & { default: number };
+  guidance: (Range & { default: number }) | null; // null: the model has no guidance setting
+  negative_prompt: boolean;
+  edit: boolean;
+  transparent: boolean;
+  available: boolean;
+  state: string | null; // the start-up check: pending, running, done or failed
+  reason: string | null; // why it cannot run here, in words
+  hint: string | null;
+}
+
+export interface ImageModelsCaps {
+  default: string;
+  folder: string; // where the person's own manifests are read from
+  models: ImageModelInfo[];
+  problems: { file: string; message: string }[]; // manifests that could not be used, each with why
+}
+
 export interface Capabilities {
   pipeline: string;
   model: string;
@@ -784,6 +820,12 @@ export interface Capabilities {
     annotations?: AnnotationLimits; // DESIGN.md §45.7; missing from a server of before 1.26
   };
   music: MusicAvailability;
+  /** The image models (DESIGN.md §52.6). Missing from a server of before 1.32, which has the one. */
+  image_models?: ImageModelsCaps;
+  /** Set by the page, never by the server (`capsForModel`, imagemodels.ts): the model these capabilities have been fitted to, when it is not the studio's own, and the server's own capabilities
+   *  they were fitted from, so that fitting them again never starts from a copy. */
+  chosen_model?: ImageModelInfo;
+  base?: Capabilities;
   vector: VectorAvailability;
   builder: BuilderCaps; // the Prompt builder: set up? what is known of Ollama (§37.4)
   speech: SpeechCaps; // the Speech tab: can it work here, and what each engine says (§38.3, §38.9)
@@ -852,6 +894,7 @@ export interface CreateRunBody {
     resolution?: number; // Edit only
     shape_from?: number; // Edit only, with Size on Auto
     local_edit?: LocalEdit; // Edit only: change only the region the mask (the last image, role `mask`) marks
+    image_model?: string; // Generate only: which image model (DESIGN.md §52); absent = the studio's own, Qwen-Image 2.1
   };
 }
 

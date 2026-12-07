@@ -398,6 +398,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .badge-queued { background: var(--warning-soft); color: var(--warning); }
 .badge-canceled { background: var(--surface-3); color: var(--text-2); }
 .badge-draft { background: var(--warning-soft); color: var(--warning); }
+.badge-model { background: var(--accent-soft); color: var(--accent-text); } /* a run of another image model than the studio's own (DESIGN.md §52.6) */
 .badge-kept { background: var(--accent-soft); color: var(--accent-text); gap: 4px; }
 .badge-kept svg { font-size: 12px; fill: currentColor; }
 .run-prompt { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
@@ -1399,3 +1400,15 @@ button.badge-variation:disabled { cursor: default; }
 .mask-numbers-grid label { display: grid; gap: 2px; font-size: 12px; }
 .mask-numbers-grid input { width: 84px; }
 @media (max-width: 480px) { .mask-history { margin-left: 0; } }
+
+
+/* The choice of image model, at the top of the Options drawer (DESIGN.md §52.6). */
+.model-picker { display: grid; gap: 8px; }
+.model-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; cursor: pointer; font: inherit; }
+.model-option:hover:not(:disabled) { border-color: var(--border-strong); }
+.model-option[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.model-option:disabled { opacity: 0.65; cursor: not-allowed; }
+.model-name { font-weight: 600; }
+.model-line { font-size: 0.85em; opacity: 0.85; }
+.model-bad { color: var(--danger); opacity: 1; }
+.model-problems { margin: 6px 0; padding-left: 18px; }

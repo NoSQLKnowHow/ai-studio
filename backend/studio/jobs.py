@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import __version__, fourk, sysinfo
+from . import imagemodels
 from . import musicmodels as music_models
 from . import inputs as inputs_mod
 from . import presets as P
@@ -57,15 +58,24 @@ MUSIC = "music"  # since 1.31 a music model is one of three (DESIGN.md §51), so
 
 
 def model_key(kind: str, engine: str = "", variant: str = "") -> str:
-    """What identifies the worker that holds a model: "image", "music:<model>:", "speech:<engine>:<variant>" or "video:<engine>:<variant>". Two speech workers are different models
+    """What identifies the worker that holds a model: "image" (Qwen-Image 2.1, the studio's own), "image:<model>:" (another image model, DESIGN.md §52), "music:<model>:", "speech:<engine>:<variant>"
+    or "video:<engine>:<variant>". Two speech workers are different models
     (a different engine, or a different checkpoint of one engine), so changing from one to the other stops the loaded one first; so does a video clip's quality (DESIGN.md §46.6),
     and so does a music model (MiniMax-Music3, Stable Audio 3.0 and ACE-Step 1.5 are three workers, never two at once: §51.3)."""
+    if kind == "image" and engine and engine != imagemodels.DEFAULT_ID:  # the studio's own image model keeps the plain key it has always had: every run before 1.32 is its
+        return f"image:{engine}:"
     return f"{kind}:{engine}:{variant}" if kind in (SPEECH, VIDEO, MUSIC) else kind
 
 
 def key_kind(key: Optional[str]) -> Optional[str]:
     """The kind ("image", "music", "speech" or "video") of a model key."""
     return None if key is None else key.split(":", 1)[0]
+
+
+def key_engine(key: Optional[str]) -> Optional[str]:
+    """The engine or model id inside a model key ("z-image" in "image:z-image:", "ace-step" in "music:ace-step:"), or None for a key that has none ("image", None)."""
+    parts = (key or "").split(":")
+    return parts[1] or None if len(parts) > 1 else None
 SHUTDOWN_MESSAGE = "Interrupted because the server was stopped."
 PROBE_TIMEOUT_SECONDS = 300  # importing torch + diffusers can be slow on a cold start
 SWEEP_INTERVAL_SECONDS = 24 * 3600  # how often old runs are expired (once at start-up, then daily)
@@ -192,6 +202,7 @@ class JobManager:
         self._janitor_task: Optional[asyncio.Task] = None
         self._uploads_task: Optional[asyncio.Task] = None
         self._probe: dict[str, Any] = {"state": "pending"}
+        self._image_probes: dict[str, dict[str, Any]] = {model_id: {"state": "pending"} for model_id in self._other_image_ids()}  # image model id -> its start-up check (§52.6); Qwen-Image 2.1's is `_probe`
         self._music_probes: dict[str, dict[str, Any]] = {model_id: {"state": "pending"} for model_id in music_models.ids()}  # music model id -> the result of its start-up check (§51)
         self._speech_probes: dict[str, dict[str, Any]] = {}  # engine id -> the result of its start-up check (DESIGN.md §38.3)
         self._video_probes: dict[str, dict[str, Any]] = {}  # video engine id -> the result of its start-up check (DESIGN.md §46.6)
@@ -271,6 +282,9 @@ class JobManager:
         if key_kind(kind) == MUSIC:  # "music:<model>:" (or a bare "music", the default model): the repository the person set, or the fake's own id
             chosen = music_models.info(kind.split(":")[1] if ":" in kind else self.settings.music_default)
             return chosen.fake_id if self.settings.pipeline == "fake" else self.settings.music_repo_for(chosen.id)
+        if key_kind(kind) == "image" and key_engine(kind):  # "image:<model>:" (DESIGN.md §52): the repository its manifest names, or the fake's own id
+            other = self.settings.image_registry().info(key_engine(kind))
+            return other.fake_id if self.settings.pipeline == "fake" else other.repo
         return FAKE_MODEL_ID if self.settings.pipeline == "fake" else self.settings.model
 
     def worker_status(self) -> dict[str, Any]:
@@ -281,7 +295,7 @@ class JobManager:
             **self._worker_state,
             "pipeline": self.settings.pipeline,
             "model": key_kind(self._model),  # "image", "music", "speech" or "video"
-            "engine": self._model.split(":")[1] if key_kind(self._model) in (SPEECH, VIDEO, MUSIC) else None,  # which speech or video engine and variant (DESIGN.md §38.3, §46.6), or which music model (§51)
+            "engine": key_engine(self._model),  # which speech or video engine and variant (DESIGN.md §38.3, §46.6), which music model (§51), or which image model when it is not the studio's own (§52)
             "variant": self._model.split(":")[2] if key_kind(self._model) in (SPEECH, VIDEO) else None,
             "pid": self._worker.pid,
             "unload_at": unload_at,
@@ -314,6 +328,64 @@ class JobManager:
         return {**mem, "min_free_gb": self.settings.min_free_gb, "music_min_free_gb": self.settings.music_min_free_gb,
                 "speech_min_free_gb": self.settings.speech_min_free_gb, "video_min_free_gb": self._video_needed_gb(self.video.engine_id()),
                 "worker_rss_gb": sysinfo.process_rss_gb(self._worker.pid)}
+
+    # ------------------------------------------------------------ image models (DESIGN.md §52)
+    def _other_image_ids(self) -> list[str]:
+        """The ids of the image models that are not the studio's own: each has a worker (a model key "image:<id>:") and a start-up check of its own."""
+        return [model_id for model_id in self.settings.image_registry().ids() if model_id != imagemodels.DEFAULT_ID]
+
+    def _image_key_checked(self, model_id: str) -> str:
+        """The model key of an image model, checked: it must be one the registry has. Raises ModelRefused."""
+        try:
+            model = self.settings.image_registry().info(model_id)
+        except imagemodels.UnknownImageModel as exc:
+            raise ModelRefused(422, "unknown_model", str(exc)) from exc
+        return model_key("image", model.id)
+
+    def _record_image_probes(self, ids: list[str], outcomes: list[dict[str, Any]]) -> None:
+        """Keep the result of each other image model's start-up check, and say in the log what failed (the page shows the same words beside the model)."""
+        for model_id, outcome in zip(ids, outcomes):
+            if outcome.get("ok"):
+                self._image_probes[model_id] = {"state": "done", "supports": outcome.get("supports") or {}, "device": outcome.get("device"), "diffusers": outcome.get("diffusers")}
+                log.info("image model %s: capability check passed (diffusers %s)", model_id, outcome.get("diffusers"))
+            else:
+                error = outcome.get("error") or {}
+                self._image_probes[model_id] = {"state": "failed", "error": error}
+                log.warning("image model %s: %s", model_id, error.get("message"))
+
+    def image_models_status(self) -> dict[str, Any]:
+        """What the Images tab needs to know of each image model (DESIGN.md §52.6): who it is, its licence, its sizes, steps and guidance (so that the form's limits are the model's), what it
+        can do (Edit, a negative prompt, a see-through background), and whether its start-up check passed here (`available`, with the reason and the hint when it did not). Qwen-Image 2.1 is
+        first and is the default. `problems` are the manifests that could not be read, each with why, so that a typo is seen on the page and not only in the log."""
+        registry = self.settings.image_registry()
+        out = []
+        for model in registry.models.values():
+            probe = self._probe if model.is_default else (self._image_probes.get(model.id) or {"state": "pending"})
+            error = probe.get("error") or {}
+            out.append({
+                "id": model.id, "name": model.name, "default": model.is_default, "source": model.source, "file": model.file, "repo": model.repo, "model": self.model_id_for(model_key("image", model.id)),
+                "licence": model.licence, "licence_url": model.licence_url, "gated": model.gated, "size_gb": model.size_gb, "notes": model.notes,
+                "aspect_ratios": {name: list(size) for name, size in model.aspect_ratios.items()}, "default_aspect": model.default_aspect,
+                "size": {"min": model.size_min, "max": model.size_max, "multiple": model.size_multiple, "max_pixels": model.max_pixels},
+                "steps": {"min": model.steps[0], "max": model.steps[1], "default": model.steps[2]},
+                "guidance": None if model.guidance is None else {"min": model.guidance[1], "max": model.guidance[2], "default": model.guidance[3]},
+                "negative_prompt": model.negative_prompt, "edit": model.edit, "transparent": model.transparent,
+                "available": probe.get("state") == "done", "state": probe.get("state"), "reason": error.get("message"), "hint": error.get("hint"),
+            })
+        return {"default": imagemodels.DEFAULT_ID, "folder": str(self.settings.image_models_folder), "models": out,
+                "problems": [{"file": file, "message": message} for file, message in registry.problems]}
+
+    async def recheck_image_models(self) -> dict[str, Any]:
+        """Read the manifests again and run the start-up check of every other image model again (the Images tab's Look again, DESIGN.md §52.8): what a person does after dropping a new
+        manifest into the folder or after installing a newer diffusers. No weights are loaded, so it is allowed at any time. Returns the new `image_models_status`."""
+        imagemodels.forget()
+        ids = self._other_image_ids()
+        self._image_probes = {model_id: {"state": "running"} for model_id in ids}
+        self.publish_capabilities()
+        outcomes = await asyncio.gather(*(self._probe_subprocess(model_key("image", model_id)) for model_id in ids))
+        self._record_image_probes(ids, list(outcomes))
+        self.publish_capabilities()
+        return self.image_models_status()
 
     def _music_key(self, model_id: Optional[str] = None) -> str:
         """The model key of a music model ("music:<id>:"); no id is the studio's default model (`STUDIO_MUSIC_DEFAULT`). Raises music_models.UnknownMusicModel."""
@@ -725,7 +797,7 @@ class JobManager:
             "cfg_scale": run.cfg_scale,
             "seed": run.seed,
             "num_images": run.num_images,
-            "model_id": self.model_id_for(model_key(VIDEO, run.video.engine, run.video.variant) if run.video else self._music_key(run.music_model) if run.mode == "music" else "image"),
+            "model_id": self.model_id_for(model_key(VIDEO, run.video.engine, run.video.variant) if run.video else self._music_key(run.music_model) if run.mode == "music" else model_key("image", run.image_model)),
             "options_json": json.dumps(run.options_snapshot()),
             "lyrics": run.lyrics,
         }
@@ -1827,6 +1899,8 @@ class JobManager:
             return model_key(row["mode"], options["engine"], options["variant"])
         if row["mode"] == "music":  # a run from before 1.31 has no model in its options: MiniMax-Music3 made it
             return self._music_key(json.loads(row["options_json"] or "{}").get("music_model") or music_models.MINIMAX)
+        if row["mode"] == "generate":  # a run of another image model says so in its options (DESIGN.md §52.5); every run before 1.32 has none, and is Qwen-Image 2.1's
+            return model_key("image", json.loads(row["options_json"] or "{}").get("image_model") or "")
         return "image"
 
     async def _prepare_worker(self, kind: str) -> bool:
@@ -1866,6 +1940,8 @@ class JobManager:
             key = self._video_key(engine, variant)
         if kind == MUSIC:  # the model's id (`musicmodels`); empty is the default one (DESIGN.md §51.3)
             key = self._music_key_checked(engine)
+        if kind == "image" and engine:  # another image model than the studio's own (DESIGN.md §52.4)
+            key = self._image_key_checked(engine)
         if self.settings.idle_timeout_min <= 0:
             raise ModelRefused(409, "no_idle_time",
                                "The model unloads as soon as it is idle (STUDIO_IDLE_TIMEOUT_MIN=0), so loading it ahead of "
@@ -1981,6 +2057,10 @@ class JobManager:
             engine_id = kind.split(":")[1]
             needed = self._speech_needed_gb(engine_id)
             setting, label = "STUDIO_SPEECH_MIN_FREE_GB", "speech "
+        elif what == "image" and key_engine(kind):  # another image model: its manifest's own number (never checked with the fake pipeline, so that a test does not depend on the machine's memory)
+            other = self.settings.image_registry().info(key_engine(kind))
+            needed = None if self.settings.pipeline == "fake" else other.min_free_gb
+            setting, label = f"\"min_free_gb\" in {other.file}", f"{other.name} "
         else:
             needed = self.settings.music_min_free_gb if what == "music" else self.settings.min_free_gb
             setting, label = ("STUDIO_MUSIC_MIN_FREE_GB", "music ") if what == "music" else ("STUDIO_MIN_FREE_GB", "")
@@ -2046,10 +2126,14 @@ class JobManager:
         # whether ffmpeg can make the audiobook file (DESIGN.md §44.4) is looked at now, off the event loop, so that the first `capabilities` request finds it known
         await asyncio.to_thread(self.speech.audiobooks.tools)
         await asyncio.to_thread(self.video.tools)  # and whether ffmpeg and ffprobe can be run for clips (DESIGN.md §46.8)
+        other_ids = self._other_image_ids()  # every other image model is checked in a worker of its own too (DESIGN.md §52.6)
+        self._image_probes = {model_id: {"state": "running"} for model_id in other_ids}
         result, video, *rest = await asyncio.gather(
             self._probe_subprocess("image"), self._probe_video_engine(video_engine),
-            *(self._probe_subprocess(self._music_key(model_id)) for model_id in music_ids), *(self._probe_speech_engine(e) for e in engines))
-        music, speech = rest[:len(music_ids)], rest[len(music_ids):]
+            *(self._probe_subprocess(self._music_key(model_id)) for model_id in music_ids), *(self._probe_speech_engine(e) for e in engines),
+            *(self._probe_subprocess(model_key("image", model_id)) for model_id in other_ids))
+        music, speech, others = rest[:len(music_ids)], rest[len(music_ids):len(music_ids) + len(engines)], rest[len(music_ids) + len(engines):]
+        self._record_image_probes(other_ids, others)
         if video.get("ok"):
             self._video_probes[video_engine] = {"state": "done", "device": video.get("device")}
             log.info("video capability check passed")
@@ -2085,7 +2169,7 @@ class JobManager:
 
     def publish_capabilities(self) -> None:
         """Tell every open page that what the server can do changed (the start-up checks finished, or the video licence was acknowledged or withdrawn): each page asks again."""
-        self.bus.publish("capabilities.updated", {"supports": self.supports(), "modes": self.modes(), "music": self.music_status(),
+        self.bus.publish("capabilities.updated", {"supports": self.supports(), "modes": self.modes(), "music": self.music_status(), "image_models": self.image_models_status(),
                                                   "vector": self.vector_status(), "speech": self.speech_status(), "video": self.video_status()})
 
     # The fewest seconds between two checks the person asks for: a check imports PyTorch in a process of its own, which takes a while and some memory, and a button that is pressed
@@ -2345,7 +2429,7 @@ class JobManager:
                 log.warning("ignoring %s for run %s (current run: %s)", kind, event.get("run_id"), self._current)
         elif kind == "state":
             if event.get("state") == "ready":
-                if self._worker.kind == "image":  # the music worker's info describes music, not what pictures can do
+                if self._worker.kind == "image" and not self._worker.engine:  # the music worker's info describes music, and another image model's describes it (§52), not what the studio's own can do
                     self._worker_info = event.get("info") or {}
                 self._set_worker_state("busy" if self._current else "ready")
                 if self._current is None:

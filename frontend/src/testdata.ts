@@ -8,7 +8,7 @@ import speechContract from "../../backend/tests/speech_contract.json";
 import videoContract from "../../backend/tests/video_contract.json";
 import type { PartDetail, Prepared, SpeechCaps, SpeechLimits } from "./speechTypes";
 import type {
-  BinnedImage, BinnedTrack, BinnedVectorItem, Capabilities, ImageInfo, ImageRun, MusicModelInfo, MusicRun, SpeechRun, Status, TrackInfo, VectorItem, VectorLimits, VectorRun, VideoCaps, VideoInfo,
+  BinnedImage, BinnedTrack, BinnedVectorItem, Capabilities, ImageInfo, ImageModelInfo, ImageModelsCaps, ImageRun, MusicModelInfo, MusicRun, SpeechRun, Status, TrackInfo, VectorItem, VectorLimits, VectorRun, VideoCaps, VideoInfo,
   VideoLimits, VideoRun,
 } from "./types";
 
@@ -38,6 +38,24 @@ export function musicModels(): MusicModelInfo[] {
     { id: "ace-step", name: "ACE-Step 1.5", url: "https://huggingface.co/ACE-Step/acestep-v15-xl-turbo-diffusers", gated: false, lyrics: true, exact_length: true, compose: false, description: "plain",
       licence: "MIT: use what it makes as you like.", model: "fake-ace-step", duration: { min: 10, max: 300, default: 60 }, steps: { min: 4, max: 60, default: 8 }, ...ready },
   ];
+}
+
+/** The image models the server lists (DESIGN.md §52.6), as `/api/capabilities` says them: the studio's own, Z-Image and ERNIE-Image, with the numbers of their shipped manifests. */
+export function imageModels(over: Partial<Record<string, Partial<ImageModelInfo>>> = {}): ImageModelsCaps {
+  const common = { source: "shipped" as const, gated: false, available: true, state: "done", reason: null, hint: null, negative_prompt: true, edit: false, transparent: false, notes: "" };
+  const models: ImageModelInfo[] = [
+    { ...common, id: "qwen-image-2.1", name: "Qwen-Image 2.1", default: true, source: "built-in", file: "(built in)", repo: "Qwen/Qwen-Image-2.1", model: "fake-pipeline", edit: true, transparent: true,
+      licence: "Qwen-Image 2.1: Alibaba's research licence.", licence_url: "https://huggingface.co/Qwen/Qwen-Image-2.1", size_gb: 33.1,
+      aspect_ratios: { "1:1": [2048, 2048], "4:3": [2400, 1792], "3:4": [1792, 2400], "3:2": [2528, 1696], "2:3": [1696, 2528], "16:9": [2752, 1536], "9:16": [1536, 2752] }, default_aspect: "16:9",
+      size: { min: 256, max: 4096, multiple: 32, max_pixels: 4_500_000 }, steps: { min: 1, max: 100, default: 40 }, guidance: { min: 0.1, max: 20, default: 1 } },
+    { ...common, id: "z-image", name: "Z-Image", default: false, file: "z-image.json", repo: "Tongyi-MAI/Z-Image", model: "fake-z-image", licence: "Z-Image: Apache-2.0.", licence_url: "https://huggingface.co/Tongyi-MAI/Z-Image", size_gb: 20.5,
+      aspect_ratios: { "1:1": [1536, 1536], "4:3": [1792, 1344], "3:4": [1344, 1792], "3:2": [1920, 1280], "2:3": [1280, 1920], "16:9": [2048, 1152], "9:16": [1152, 2048] }, default_aspect: "16:9",
+      size: { min: 512, max: 2560, multiple: 16, max_pixels: 4_200_000 }, steps: { min: 10, max: 100, default: 40 }, guidance: { min: 0, max: 10, default: 4 } },
+    { ...common, id: "ernie-image", name: "ERNIE-Image", default: false, file: "ernie-image.json", repo: "Baidu/ERNIE-Image", model: "fake-ernie-image", licence: "ERNIE-Image: Apache-2.0.", licence_url: "https://huggingface.co/Baidu/ERNIE-Image", size_gb: 31.6,
+      aspect_ratios: { "1:1": [1024, 1024], "4:3": [1200, 896], "3:4": [896, 1200], "3:2": [1264, 848], "2:3": [848, 1264], "16:9": [1376, 768], "9:16": [768, 1376] }, default_aspect: "16:9",
+      size: { min: 512, max: 1376, multiple: 16, max_pixels: 1_100_000 }, steps: { min: 8, max: 100, default: 50 }, guidance: { min: 1, max: 10, default: 4 } },
+  ];
+  return { default: "qwen-image-2.1", folder: "/data/image-models", models: models.map((m) => ({ ...m, ...(over[m.id] ?? {}) })), problems: [] };
 }
 
 export const CAPS: Capabilities = {

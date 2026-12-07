@@ -346,6 +346,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 },
             },
             "music": {**jobs.music_status(), "model": jobs.model_id_for("music")},
+            "image_models": jobs.image_models_status(),  # the Images tab's choice of model (DESIGN.md §52.6): each model's limits, what it can do and whether it can run here
             "vector": jobs.vector_status(),  # the Vector tab (DESIGN.md §31.12.7): {available, reason, hint}, like `music`
             "speech": jobs.speech_status(),  # the Speech tab (DESIGN.md §38.9): {available, reason, hint, engines: [...]}
             "video": jobs.video_status(),  # the Video tab (DESIGN.md §46.10): {available, state, reason, hint, engine, licence, qualities, chaining, tools, memory}
@@ -381,6 +382,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         except ModelRefused as exc:
             return _model_refused(exc)
         return jobs.status()
+
+    @app.post("/api/image-models/recheck")
+    async def recheck_image_models(request: Request) -> Any:
+        """Read the image-model manifests again and check each model again (DESIGN.md §52.8): after a manifest was dropped into the folder, or a newer diffusers installed."""
+        return await jobs_of(request).recheck_image_models()
 
     @app.post("/api/runs", status_code=201)
     async def create_run(body: RunCreate, request: Request) -> Any:

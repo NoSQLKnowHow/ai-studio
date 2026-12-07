@@ -1,0 +1,33 @@
+{
+  "id": "z-image",
+  "name": "Z-Image",
+  "repo": "Tongyi-MAI/Z-Image",
+  "pipeline": "ZImagePipeline",
+  "dtype": "bfloat16",
+  "licence": "Z-Image (Tongyi-MAI, Alibaba): Apache-2.0. Free to use for anything, including selling what it makes.",
+  "licence_url": "https://huggingface.co/Tongyi-MAI/Z-Image",
+  "gated": false,
+  "size_gb": 20.5,
+  "min_free_gb": 28,
+  "sizes": {
+    "multiple": 16,
+    "min": 512,
+    "max": 2560,
+    "max_megapixels": 4.2,
+    "default_aspect": "16:9",
+    "aspect_ratios": {
+      "1:1": [1536, 1536],
+      "4:3": [1792, 1344],
+      "3:4": [1344, 1792],
+      "3:2": [1920, 1280],
+      "2:3": [1280, 1920],
+      "16:9": [2048, 1152],
+      "9:16": [1152, 2048]
+    }
+  },
+  "steps": {"min": 10, "max": 100, "default": 40},
+  "guidance": {"param": "guidance_scale", "min": 0, "max": 10, "default": 4},
+  "negative_prompt": true,
+  "call": {"cfg_normalization": false},
+  "notes": "A 6-billion-parameter model, the undistilled base of Z-Image, so it follows the negative prompt and the guidance setting like Qwen-Image does. Its card gives 512 to 2048 pixels (the picture's total area, any shape), 28 to 50 steps and guidance 3 to 5. Photographic faces, skin and light are what it is known for."
+}

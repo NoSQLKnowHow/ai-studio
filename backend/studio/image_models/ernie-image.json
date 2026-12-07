@@ -1,0 +1,33 @@
+{
+  "id": "ernie-image",
+  "name": "ERNIE-Image",
+  "repo": "Baidu/ERNIE-Image",
+  "pipeline": "ErnieImagePipeline",
+  "dtype": "bfloat16",
+  "licence": "ERNIE-Image (Baidu): Apache-2.0. Free to use for anything, including selling what it makes.",
+  "licence_url": "https://huggingface.co/Baidu/ERNIE-Image",
+  "gated": false,
+  "size_gb": 31.6,
+  "min_free_gb": 40,
+  "sizes": {
+    "multiple": 16,
+    "min": 512,
+    "max": 1376,
+    "max_megapixels": 1.1,
+    "default_aspect": "16:9",
+    "aspect_ratios": {
+      "1:1": [1024, 1024],
+      "4:3": [1200, 896],
+      "3:4": [896, 1200],
+      "3:2": [1264, 848],
+      "2:3": [848, 1264],
+      "16:9": [1376, 768],
+      "9:16": [768, 1376]
+    }
+  },
+  "steps": {"min": 8, "max": 100, "default": 50},
+  "guidance": {"param": "guidance_scale", "min": 1, "max": 10, "default": 4},
+  "negative_prompt": true,
+  "call": {"use_pe": false},
+  "notes": "An 8-billion-parameter model that is strong at dense, accurate text in a picture (posters, signs, labels). Its card lists seven sizes of about one megapixel and the studio keeps to them. The model's own prompt enhancer is switched off: the Prompt builder does that job, with your say in it."
+}

@@ -1,6 +1,7 @@
 import { forwardRef, useState, type DragEvent, type ReactNode } from "react";
 import { SCALES, baseSize, effectiveScale, isAutoSize, scaleProblem, scaledSize, sizeLabel, summarize, type Options, type Scale } from "../options";
 import { chipLine } from "../builder";
+import { comparisonModels } from "../imagemodels";
 import { GENERATE_PICTURES_HELP } from "../paste";
 import type { Capabilities, ImageMode } from "../types";
 import { DraftIcon, SlidersIcon, SparkleIcon } from "./icons";
@@ -23,6 +24,8 @@ interface Props {
   onOpenOptions: () => void;
   onSubmit: () => void;
   onDraft: () => void;
+  onTryEvery?: () => void; // Try every model (DESIGN.md §52.6): the same words and seed on each image model that can run here
+  tryingEvery?: boolean;
   fromPrompt?: { title: string; version: number } | null; // the saved prompt this text came from (DESIGN.md §37.3 rule 3): the next Generate carries it
   onClearFrom?: () => void;
   onOpenFrom?: () => void; // open that prompt in the Prompt builder
@@ -36,7 +39,7 @@ const MODES: { mode: ImageMode; label: string }[] = [
 ];
 
 export const PromptBar = forwardRef<HTMLTextAreaElement, Props>(function PromptBar(
-  { caps, options, prompt, submitting, problem, tray, blockReason, starterAvailable, onFiles, onStarter, onPromptFocus, onPrompt, onMode, onScale, onOpenOptions, onSubmit, onDraft,
+  { caps, options, prompt, submitting, problem, tray, blockReason, starterAvailable, onFiles, onStarter, onPromptFocus, onPrompt, onMode, onScale, onOpenOptions, onSubmit, onDraft, onTryEvery, tryingEvery = false,
     fromPrompt = null, onClearFrom, onOpenFrom, onHelpWrite, helpWriteProblem = null },
   textareaRef,
 ) {
@@ -71,7 +74,7 @@ export const PromptBar = forwardRef<HTMLTextAreaElement, Props>(function PromptB
             const available = caps.modes.includes(mode);
             return (
               <button key={mode} type="button" role="radio" aria-checked={options.mode === mode} disabled={!available}
-                title={available ? undefined : "Editing isn't available: the loaded pipeline can't edit images."}
+                title={available ? undefined : caps.chosen_model ? `${caps.chosen_model.name} makes pictures from words only. Choose Qwen-Image 2.1 in Options to edit pictures.` : "Editing isn't available: the loaded pipeline can't edit images."}
                 onClick={() => onMode(mode)}>
                 {label}
               </button>
@@ -145,6 +148,12 @@ export const PromptBar = forwardRef<HTMLTextAreaElement, Props>(function PromptB
             <DraftIcon />
             Draft
           </button>
+          {onTryEvery && !editing && comparisonModels(caps).length > 1 && (
+            <button type="button" className="button" onClick={onTryEvery} data-action="try-every-model" disabled={!prompt.trim() || submitting || tryingEvery}
+              title="Makes the same words with the same seed on every image model that can run here, one run each, so that you can compare the pictures side by side. Each model loads in turn, which takes a while.">
+              {tryingEvery ? "Sending…" : "Try every model"}
+            </button>
+          )}
           <button type="button" className="button primary" onClick={onSubmit} disabled={!prompt.trim() || submitting || !!blockReason}>
             <SparkleIcon />
             {submitting ? "Sending…" : "Generate"}

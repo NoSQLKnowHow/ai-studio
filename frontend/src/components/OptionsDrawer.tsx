@@ -1,10 +1,12 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import type { ReactNode } from "react";
+import { guidanceAlwaysOn, usualGuidance } from "../imagemodels";
 import { AUTO, CUSTOM, DEFAULT_GUIDANCE, randomSeed, resolutionLabel, sizeKey, sizeProblem, type Options } from "../options";
 import { editCost } from "../tray";
 import type { Capabilities } from "../types";
 import { useReturnFocus } from "../hooks";
 import { NumberField } from "./NumberField";
+import { ImageModelPicker } from "./ImageModelPicker";
 import { CloseIcon, DiceIcon } from "./icons";
 
 interface Props {
@@ -16,6 +18,9 @@ interface Props {
   hasAlphaInput: boolean; // one of them has transparency
   onChange: (options: Options) => void;
   onReset: () => void;
+  onModel?: (id: string) => void; // choose another image model (DESIGN.md §52.6); a drawer shown without it has no choice
+  onLookAgain?: () => void; // read the model manifests again
+  lookingAgain?: boolean;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -27,7 +32,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function OptionsDrawer({ open, onOpenChange, caps, options, trayCount, hasAlphaInput, onChange, onReset }: Props) {
+export function OptionsDrawer({ open, onOpenChange, caps, options, trayCount, hasAlphaInput, onChange, onReset, onModel, onLookAgain, lookingAgain = false }: Props) {
   const set = <K extends keyof Options>(key: K, value: Options[K]) => onChange({ ...options, [key]: value });
   const { limits, supports } = caps;
   const { props: returnFocus } = useReturnFocus();
@@ -48,6 +53,7 @@ export function OptionsDrawer({ open, onOpenChange, caps, options, trayCount, ha
           </div>
 
           <div className="drawer-body">
+            {onModel && onLookAgain && !editing && <ImageModelPicker caps={caps} onModel={onModel} onLookAgain={onLookAgain} lookingAgain={lookingAgain} />}
             <Section title="Size">
               <div className="preset-grid" role="radiogroup" aria-label="Image size">
                 {editing && (
@@ -119,7 +125,9 @@ export function OptionsDrawer({ open, onOpenChange, caps, options, trayCount, ha
                 <label htmlFor="steps">Steps <output htmlFor="steps">{options.steps}</output></label>
                 <input id="steps" type="range" min={limits.steps.min} max={limits.steps.max} value={options.steps}
                   onChange={(e) => set("steps", Number(e.target.value))} aria-describedby="steps-help" />
-                <p id="steps-help" className="field-hint">Qwen recommends 40. Fewer steps are faster but rougher.</p>
+                <p id="steps-help" className="field-hint">
+                  {caps.chosen_model ? `${caps.chosen_model.name} is usually run at ${caps.chosen_model.steps.default} steps.` : "Qwen recommends 40."} Fewer steps are faster but rougher.
+                </p>
               </div>
 
               <fieldset className="field">
@@ -147,15 +155,17 @@ export function OptionsDrawer({ open, onOpenChange, caps, options, trayCount, ha
                 <div className="field">
                   <label className="choice">
                     <input type="checkbox" checked={options.guidance !== null}
-                      onChange={(e) => set("guidance", e.target.checked ? DEFAULT_GUIDANCE : null)} />
-                    Use guidance (CFG)
+                      onChange={(e) => set("guidance", e.target.checked ? usualGuidance(caps, DEFAULT_GUIDANCE) : null)} />
+                    {guidanceAlwaysOn(caps) ? "Set the guidance myself" : "Use guidance (CFG)"}
                   </label>
                   {options.guidance !== null && (
-                    <NumberField label="Guidance strength" value={options.guidance} min={Math.max(limits.cfg_scale.min, 1)}
+                    <NumberField label="Guidance strength" value={options.guidance} min={guidanceAlwaysOn(caps) ? limits.cfg_scale.min : Math.max(limits.cfg_scale.min, 1)}
                       max={limits.cfg_scale.max} step={0.5} integer={false} onChange={(v) => set("guidance", v)} />
                   )}
                   <p className="field-hint">
-                    Qwen-Image-2.1 is meant to run without guidance. Above 1 it uses the negative prompt and roughly doubles the time per image.
+                    {guidanceAlwaysOn(caps)
+                      ? `${caps.chosen_model?.name} always uses guidance: ${usualGuidance(caps, DEFAULT_GUIDANCE)} unless you set it here. More follows the prompt more closely and looks harder.`
+                      : "Qwen-Image-2.1 is meant to run without guidance. Above 1 it uses the negative prompt and roughly doubles the time per image."}
                   </p>
                 </div>
               )}
@@ -188,7 +198,7 @@ export function OptionsDrawer({ open, onOpenChange, caps, options, trayCount, ha
                   <textarea id="negative" rows={3} value={options.negativePrompt} maxLength={limits.prompt_chars}
                     placeholder="Things to steer away from…" onChange={(e) => set("negativePrompt", e.target.value)}
                     aria-describedby="negative-help" />
-                  <p id="negative-help" className="field-hint">Only used when guidance is on.</p>
+                  <p id="negative-help" className="field-hint">{guidanceAlwaysOn(caps) ? "Used with the guidance, which this model always has on." : "Only used when guidance is on."}</p>
                 </div>
               </Section>
             )}

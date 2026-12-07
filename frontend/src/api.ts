@@ -1,7 +1,7 @@
 import { filenameFromDisposition } from "./fourk";
 import { NO_FILTER, filterParams, scopeParams, type Counts, type HistoryFilter, type TabKind } from "./history";
 import type {
-  Capabilities, CreateMusicBody, CreateRunBody, CreateVectorBody, Facets, ImageRun, ModelName, MusicRun, Project, QueueGroupAnswer, QueueListing, QueueMove, Run, RunsPage, Status, TagCount, UploadResult,
+  Capabilities, CreateMusicBody, CreateRunBody, CreateVectorBody, Facets, ImageModelsCaps, ImageRun, ModelName, MusicRun, Project, QueueGroupAnswer, QueueListing, QueueMove, Run, RunsPage, Status, TagCount, UploadResult,
   VectorRecipe, VectorRecipeRequest, VectorRun, WithPromptRef, WithVariation,
 } from "./types";
 
@@ -167,6 +167,8 @@ async function fetchText(path: string): Promise<string> {
 
 export const api = {
   capabilities: () => request<Capabilities>("/api/capabilities"),
+  /** Read the image-model manifests again and check each model again (DESIGN.md §52.8); the page hears the outcome as new capabilities. */
+  recheckImageModels: () => request<ImageModelsCaps>("/api/image-models/recheck", { method: "POST" }),
   status: () => request<Status>("/api/status"),
   queue: () => request<QueueListing>("/api/queue"),
   moveInQueue: (move: QueueMove) => request<QueueListing>("/api/queue/move", { method: "POST", body: JSON.stringify(move) }),

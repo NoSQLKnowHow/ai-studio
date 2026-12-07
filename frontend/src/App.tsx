@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { EngineTitlesContext } from "./EngineTitlesContext";
+import { ImageModelNamesContext, type ImageModelNames } from "./ImageModelNamesContext";
+import { capsForModel, chosenModel, comparisonModels, modelsOf } from "./imagemodels";
 import { engineTitlesOf } from "./loadProgress";
 import { ApiError, api } from "./api";
 import { Header } from "./components/Header";
@@ -52,6 +54,7 @@ import {
   browserStore,
   buildEditRequest,
   buildRequest,
+  changeModel as chooseImageModel, // (the page already has a `changeModel`: the Header's Load and Unload)
   defaultOptions,
   draftRequest,
   isAutoSize,
@@ -60,6 +63,7 @@ import {
   moveSavedSquare,
   optionsFromRun,
   optionsProblem,
+  randomSeed,
   retryRequest,
   saveOptions,
   type Options,
@@ -69,7 +73,7 @@ import { initialState, reducer } from "./store";
 import { edgeOfRun, editCost, followedPosition, inputRefs, insertReference, localEditFor, shapeFromForRequest, submitBlock, type KnownImage } from "./tray";
 import {
   isImageRun, isMusicRun, isSpeechRun, isVectorRun, isVideoRun, type BinnedImage, type BinnedTrack, type BinnedVectorItem, type CreateRunBody, type Facets, type FourKTarget, type ImageInfo, type ImageRun,
-  type MusicRun, type Project, type Run, type VideoRun,
+  type Capabilities, type MusicRun, type Project, type Run, type VideoRun,
 } from "./types";
 import { VECTOR_PNG_RANGE, pngRange } from "./vector";
 import { pictureChoices, type AnimateRequest } from "./video";
@@ -163,7 +167,11 @@ export default function App() {
   const filter = useMemo<HistoryFilter>(() => ({ ...sharedFilter, model: facetChoice[tabKind].model, size: facetChoice[tabKind].size }), [sharedFilter, facetChoice, tabKind]);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const caretKnown = useRef(false); // the prompt has been focused at least once, so its caret means something
-  const { caps, status } = state;
+  const { caps: serverCaps, status } = state;
+  // The studio's capabilities are the studio's own model's; the Images tab works from them fitted to the image model that is chosen (DESIGN.md §52.6): its sizes, steps and guidance stand where
+  // Qwen-Image 2.1's were, and Edit leaves the modes when it cannot edit. Every other tab keeps `serverCaps`, which is what the server said.
+  const caps = useMemo(() => (serverCaps && options ? capsForModel(serverCaps, options.imageModel) : serverCaps), [serverCaps, options?.imageModel]); // eslint-disable-line react-hooks/exhaustive-deps
+  const modelNames = useMemo<ImageModelNames>(() => Object.fromEntries(modelsOf(serverCaps ?? ({} as Capabilities)).map((model) => [model.id, model.name])), [serverCaps]);
   const tray = useTray(caps);
   const version = status?.version;
   // The history is filtered on the server. The store keeps one "view" per filter (which pages have arrived, and where the next starts)
@@ -307,6 +315,63 @@ export default function App() {
     if (run) tray.adoptRun(run);
   };
   const submitDraft = useCallback(() => send(draftRequest), [send]);
+
+  // A model that was chosen and is no longer on offer (its manifest was removed, or its check failed on a Look again) is the studio's own, from this moment: the form says so and the next run is made
+  // by it, instead of a form that says one model and a request that names none (DESIGN.md §52.6).
+  useEffect(() => {
+    if (serverCaps && options && options.imageModel && !chosenModel(serverCaps, options.imageModel)) {
+      setOptions(chooseImageModel(options, "", serverCaps));
+      push("info", "The image model you had chosen is not available now, so the studio's own is chosen.");
+    }
+  }, [serverCaps, options, push]);
+
+  const [lookingAgain, setLookingAgain] = useState(false);
+  /** Look again (DESIGN.md §52.8): the server reads the manifests and checks each model again; the page takes what it answers as the new capabilities. */
+  const lookAgain = async () => {
+    setLookingAgain(true);
+    try {
+      await api.recheckImageModels();
+      const fresh = await api.capabilities();
+      dispatch({ type: "caps", caps: fresh });
+      const models = modelsOf(fresh);
+      push("info", `${models.length} image model${models.length === 1 ? "" : "s"} on offer.`);
+    } catch (error) {
+      push("error", `Couldn't look again: ${(error as ApiError).message}`);
+    } finally {
+      setLookingAgain(false);
+    }
+  };
+
+  // Try every model (DESIGN.md §52.6): the same words and the same seed on every model that can run here, each at its own usual steps and at the shape chosen (its own default shape when the
+  // shape is a custom size), so that the pictures differ by the model and by nothing else the person can control. They are separate runs in the history; two of the pictures can be put side by side
+  // with Compare in the viewer.
+  const [tryingAll, setTryingAll] = useState(false);
+  const submitEveryModel = async () => {
+    if (!serverCaps || !options || !prompt.trim() || tryingAll || submitting) return;
+    const models = comparisonModels(serverCaps).filter((model) => model.default || chosenModel(serverCaps, model.id));
+    const seed = options.seedLocked ? options.seed : randomSeed(serverCaps.limits.seed.max - serverCaps.limits.num_images.max);
+    setTryingAll(true);
+    setFormProblem(null);
+    let sent = 0;
+    try {
+      for (const model of models) {
+        const forModel = capsForModel(serverCaps, model.default ? "" : model.id);
+        const mine = { ...chooseImageModel(options, model.default ? "" : model.id, serverCaps), mode: "generate" as const, seedLocked: true, seed, numImages: 1 };
+        if (options.aspect !== "custom" && model.aspect_ratios[options.aspect]) mine.aspect = options.aspect;
+        const body = buildRequest(prompt, mine, forModel);
+        const ref = refOf(fromPrompt);
+        dispatch({ type: "runUpsert", run: await api.createRun(ref ? { ...body, prompt_ref: ref } : body) });
+        sent += 1;
+      }
+      push("info", `Sent ${sent} runs, one per model, all with seed ${seed}. Open two of the pictures in the viewer and press Compare to see them side by side.`);
+    } catch (error) {
+      const err = error as ApiError;
+      if (err.status === 422) setFormProblem(err.message);
+      else push("error", `Couldn't start all the runs${sent ? ` (${sent} were sent)` : ""}: ${err.message}`);
+    } finally {
+      setTryingAll(false);
+    }
+  };
 
   // Load or unload the model from the header. The new state arrives over the event stream like every other change, so
   // the answer is not used to move the pill: it could overtake a later event and make the pill go backwards.
@@ -1182,7 +1247,7 @@ export default function App() {
   const filterBar = (
     <FilterBar filter={filter} keptCount={scopedCounts?.[tabKind].kept ?? null} deletedCount={scopedCounts?.[tabKind].deleted ?? null} binTotal={bin}
       projects={state.projects} tab={tabKind} onChange={changeFilter} onEmptyBin={() => setPendingEmptyBin(true)} onManageProjects={() => setManagingProjects(true)}
-      familyLabel={familyRoot ? cut(familyRoot.prompt) : null} facets={facets[tabKind]} aspectNames={caps?.aspect_ratios} searchMax={caps?.limits.annotations?.search_chars}
+      familyLabel={familyRoot ? cut(familyRoot.prompt) : null} facets={facets[tabKind]} aspectNames={serverCaps?.aspect_ratios} searchMax={caps?.limits.annotations?.search_chars}
       resultCount={countName !== null && scopedCounts ? scopedCounts[tabKind][countName] : null} />
   );
   // what replaces "Loading…" when the first page of a filtered list could not be read: the reason, and a way to try again
@@ -1209,6 +1274,7 @@ export default function App() {
     <PromptLinksContext.Provider value={promptLinks}>
       <AnnotationsContext.Provider value={annotationActions}>
       <EngineTitlesContext.Provider value={engineTitles}>
+      <ImageModelNamesContext.Provider value={modelNames}>
         <a className="skip-link" href="#prompt">Skip to the prompt</a>
         <Header status={status} now={now} busy={modelBusy} tab={tab === "music" ? "music" : tab === "speech" ? "speech" : tab === "video" ? "video" : "image"} musicAvailable={musicAvailable}
           speech={{ available: !!caps?.speech.available, engine: speechEngine }} onModel={changeModel} />
@@ -1269,6 +1335,8 @@ export default function App() {
                 onOpenOptions={() => setOptionsOpen(true)}
                 onSubmit={() => void submit()}
                 onDraft={() => void submitDraft()}
+                onTryEvery={() => void submitEveryModel()}
+                tryingEvery={tryingAll}
               />
               <QueueBar status={status} />
               <UpscalePicture busy={upscaling} onFiles={upscaleFiles} />
@@ -1341,12 +1409,15 @@ export default function App() {
                 trayCount={tray.items.length}
                 hasAlphaInput={tray.items.some((item) => item.hasAlpha)}
                 onChange={changeOptions}
-                onReset={() => changeOptions(defaultOptions(caps))}
+                onReset={() => changeOptions(defaultOptions(serverCaps!))}
+                onModel={(id) => changeOptions(chooseImageModel(options, id, serverCaps!))}
+                onLookAgain={() => void lookAgain()}
+                lookingAgain={lookingAgain}
               />
               </div>
               <MusicPanel
                 hidden={tab !== "music"}
-                caps={caps}
+                caps={serverCaps!}
                 status={status}
                 store={store}
                 runs={musicRuns}
@@ -1373,21 +1444,21 @@ export default function App() {
                 onDeleteTrack={(run, track, position, of) => askDeleteItem(run, "track", track, position, of)}
                 onCopy={(run) => void copy(run)}
               />
-              <SpeechPanel hidden={tab !== "speech"} caps={caps} store={store} push={push} jobs={speechJobs} onEngine={setSpeechEngine} worker={status?.worker ?? null} onQueued={(run) => dispatch({ type: "runUpsert", run })}
+              <SpeechPanel hidden={tab !== "speech"} caps={serverCaps!} store={store} push={push} jobs={speechJobs} onEngine={setSpeechEngine} worker={status?.worker ?? null} onQueued={(run) => dispatch({ type: "runUpsert", run })}
                 history={{
                   status, runs: speechRuns, runsReady, filterBar, loadProblem: problem, empty: emptyFor("speech"), isTransient: transient, viewScope, projects: projectControls, more, loadingOlder, now,
                   onLoadOlder: () => void loadOlder(), onCancel: requestCancel, onContinue: (run) => void continueReading(run), onRestore: (run) => void restore(run, true), onDelete: setPendingDelete,
                   onListen: (run) => setListening((now) => ({ id: run.id, turn: (now?.turn ?? 0) + 1 })),
                 }} reader={reader} />
-              <VideoPanel hidden={tab !== "video"} caps={caps} status={status} store={store} runs={videoRuns} runsReady={runsReady} filterBar={filterBar} loadProblem={problem} empty={emptyFor("video")}
+              <VideoPanel hidden={tab !== "video"} caps={serverCaps!} status={status} store={store} runs={videoRuns} runsReady={runsReady} filterBar={filterBar} loadProblem={problem} empty={emptyFor("video")}
                 isTransient={transient} viewScope={viewScope} projects={projectControls} more={more} loadingOlder={loadingOlder} now={now} push={push} choices={videoChoices} animate={animate}
                 pasteRef={videoPaste} onRun={(run: VideoRun) => dispatch({ type: "runUpsert", run })} onLicenceChanged={refreshCaps} onLoadOlder={() => void loadOlder()}
                 onCancel={requestCancel} onToggleKeep={(run) => void toggleKeep(run)} onRestore={(run) => void restore(run, true)} onDelete={setPendingDelete} onOpen={(run) => setVideoView(run.id)} />
-              <BuilderPanel hidden={tab !== "builder"} caps={caps} projects={projects} push={push} onWorking={setBuilderWorking} tick={builderTick} attachRef={builderAttach} command={builderCommand} history={historyPictures}
+              <BuilderPanel hidden={tab !== "builder"} caps={serverCaps!} projects={projects} push={push} onWorking={setBuilderWorking} tick={builderTick} attachRef={builderAttach} command={builderCommand} history={historyPictures}
                 integration={{ onUse: promptUse.useIn, onGenerate: (using) => void promptUse.generate(using, false), onQuick: (using) => void promptUse.generate(using, true) }} />
               <VectorPanel
                 hidden={tab !== "vector"}
-                caps={caps}
+                caps={serverCaps!}
                 status={status}
                 store={store}
                 runs={vectorRuns}
@@ -1467,6 +1538,7 @@ export default function App() {
         <ProjectsDialog open={managingProjects} projects={projects} nameMax={projectNameMax} onClose={() => setManagingProjects(false)}
           onCreate={createProject} onRename={renameProject} onDelete={deleteProject} />
         <Toasts toasts={toasts} onDismiss={dismiss} />
+      </ImageModelNamesContext.Provider>
       </EngineTitlesContext.Provider>
       </AnnotationsContext.Provider>
     </PromptLinksContext.Provider>

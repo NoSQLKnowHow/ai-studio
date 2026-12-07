@@ -14,6 +14,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import imagemodels
 from . import presets as P
 from . import vector as V
 from . import musicmodels as music_models
@@ -61,6 +62,7 @@ class RunOptions(BaseModel):
     resolution: Optional[int] = None  # Edit only: 1024 or 2048, sizes every input and the result (DESIGN.md §21.4)
     shape_from: Optional[int] = None  # Edit only: 1-based number of the image the result's shape follows (Size on Auto)
     local_edit: Optional[LocalEditOptions] = None  # Edit only: change only the region the mask input marks (DESIGN.md §48)
+    image_model: Optional[str] = None  # Generate only: which image model (`imagemodels`); absent = the studio's own, Qwen-Image 2.1 (DESIGN.md §52)
     draft: bool = False  # a small, quick try of the prompt (DESIGN.md §22.2): limited by the server, runs ahead of the queue
     full: Optional[FullSize] = None  # Generate only: the size and steps this run stands in for (DESIGN.md §23.1)
     duration: Optional[int] = None  # Music only: the most seconds of music to make; the model may stop sooner (DESIGN.md §26.3)
@@ -173,6 +175,7 @@ class ResolvedRun:
     draft: bool = False
     full: Optional[FullSize] = None
     local_edit: Optional[LocalEditOptions] = None  # Edit: only the region the mask marks changes (§48); `effective_prompt` then has the hint for the model
+    image_model: str = ""  # Generate: the id of the image model when it is not the studio's own, "" for Qwen-Image 2.1 (§52): every run made before 1.32, and every run that names none, is ""
     lyrics: Optional[str] = None  # Music: what the user wrote, None for an instrumental track
     duration: Optional[int] = None  # Music: seconds, an upper bound
     fields: Optional[dict[str, str]] = None  # Music: the page's fields, for Reuse
@@ -250,6 +253,7 @@ class ResolvedRun:
             "draft": self.draft,
             "full": self.full.model_dump() if self.full else None,
             **({"local_edit": self.local_edit.model_dump()} if self.local_edit else {}),  # only a local edit has it (§48.4): every other run's record is what it always was
+            **({"image_model": self.image_model} if self.image_model else {}),  # only a run of another model has it (§52.5): a Qwen-Image 2.1 run's record is what it always was
         }
 
 
@@ -271,7 +275,7 @@ def _vector_only_errors(sent: set[str]) -> list[tuple[tuple[Any, ...], str]]:
 _MUSIC_FIELD_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 # Options that mean something for a picture and nothing for a track: sending one is a mistake the page should hear about.
 _NOT_FOR_MUSIC = ("width", "height", "num_images", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "local_edit",
-                  "draft", "full")
+                  "draft", "full", "image_model")
 
 
 def _resolve_music(req: RunCreate, settings: Settings) -> ResolvedRun:
@@ -349,7 +353,7 @@ def _resolve_music(req: RunCreate, settings: Settings) -> ResolvedRun:
 # Options that mean something for a picture or a track and nothing for a Vector run (DESIGN.md §31.12.5): its size is in millimetres, its guidance and
 # negative text are the studio's own, and the rest belong to Generate, Edit and Music.
 _NOT_FOR_VECTOR = ("width", "height", "negative_prompt", "cfg_scale", "transparent", "resolution", "shape_from", "local_edit", "draft", "full", "duration", "tracks",
-                   "fields")
+                   "fields", "image_model")
 
 
 def _built_recipe(idea: str, options: V.VectorOptions, *, check_length: bool) -> V.Recipe:
@@ -523,12 +527,39 @@ def _resolve_video(req: RunCreate, settings: Settings) -> ResolvedRun:
     errors: list[tuple[Any, ...]] = list(problems)
     if req.lyrics is not None:
         errors.append((("lyrics",), "Lyrics are only used for music.", "value_error"))
+    if "image_model" in req.options.model_fields_set:
+        errors.append((("options", "image_model"), "Only used for Generate.", "value_error"))
     if errors or spec is None:
         raise RunRequestError(errors)
     return ResolvedRun(
         mode="video", prompt=req.prompt.strip(), effective_prompt=spec.effective_prompt, negative_prompt=None, width=spec.width, height=spec.height, steps=8, seed=spec.seed,
         seed_was_random=spec.seed_was_random, num_images=1, cfg_scale=None, transparent=False, inputs=tuple(req.input_images or ()), video=spec,
     )
+
+
+def _chosen_image_model(req: RunCreate, settings: Settings, errors: list[tuple[tuple[Any, ...], str]]) -> "imagemodels.ImageModel":
+    """The image model a Generate or Edit run is made with (DESIGN.md §52.5): the one it names, else Qwen-Image 2.1. An unknown id, and anything the chosen model cannot do (Edit, a
+    see-through background, a negative prompt it does not take, a guidance setting it does not have), is added to `errors` in words, so that the form shows it beside the control; the
+    rest of the request is then checked against the studio's own model, so that every problem is told at once."""
+    registry = settings.image_registry()
+    opts = req.options
+    try:
+        model = registry.info(opts.image_model)
+    except imagemodels.UnknownImageModel as exc:
+        errors.append((("options", "image_model"), str(exc)))
+        return registry.info(None)
+    if model.is_default:
+        return model
+    where = ("options", "image_model")
+    if req.mode != "generate":
+        errors.append((where, f"{model.name} makes pictures from text only: Edit, local edits and masks work with {registry.info(None).name}."))
+    if opts.transparent and not model.transparent:
+        errors.append((("options", "transparent"), f"A picture with a see-through background is made by {registry.info(None).name} only."))
+    if (opts.negative_prompt or "").strip() and not model.negative_prompt:
+        errors.append((("options", "negative_prompt"), f"{model.name} does not take a negative prompt."))
+    if opts.cfg_scale is not None and model.guidance is None:
+        errors.append((("options", "cfg_scale"), f"{model.name} has no guidance setting."))
+    return model
 
 
 def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
@@ -541,6 +572,7 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
     errors: list[tuple[tuple[Any, ...], str]] = []
     opts = req.options
     sent = opts.model_fields_set
+    model = _chosen_image_model(req, settings, errors)  # (the model decides the sizes, steps and guidance below: Qwen-Image 2.1 unless the run names another)
     errors.extend(_vector_only_errors(sent))
     errors.extend(_video_only_errors(sent))
     for name in ("duration", "tracks", "fields", "music_model"):
@@ -564,33 +596,34 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
         missing = "width" if width is None else "height"
         errors.append((("options", missing), "Width and height must be given together."))
     elif width is None:
-        # No size at all. Generate gets the studio's default size (16:9, 2752x1536: DESIGN.md §34), so an API caller that names none
+        # No size at all. Generate gets the model's default size (Qwen-Image 2.1: 16:9, 2752x1536, DESIGN.md §34), so an API caller that names none
         # and the page's own default agree. An Edit stays None: the pipeline sizes it from the images (§21.4), and 1.16 keeps that.
         if req.mode == "generate":
-            width, height = P.DEFAULT_SIZE
+            width, height = model.default_size
     else:
         size_ok = True
         for name, value in (("width", width), ("height", height)):
-            if not P.SIZE_MIN <= value <= P.SIZE_MAX:
-                errors.append((("options", name), f"Must be between {P.SIZE_MIN} and {P.SIZE_MAX} pixels."))
+            if not model.size_min <= value <= model.size_max:
+                errors.append((("options", name), f"Must be between {model.size_min} and {model.size_max} pixels."))
                 size_ok = False
-            elif value % P.SIZE_MULTIPLE:
-                errors.append((("options", name), f"Must be a multiple of {P.SIZE_MULTIPLE}."))
+            elif value % model.size_multiple:
+                errors.append((("options", name), f"Must be a multiple of {model.size_multiple}."))
                 size_ok = False
-        if size_ok and width * height > P.MAX_PIXELS:
+        if size_ok and width * height > model.max_pixels:
             errors.append((
                 ("options", "width"),
-                f"{width}x{height} is {width * height / 1e6:.2f} MP; the limit is {P.MAX_PIXELS / 1e6:.1f} MP.",
+                f"{width}x{height} is {width * height / 1e6:.2f} MP; the limit is {model.max_pixels / 1e6:.1f} MP.",
             ))
 
-    if not P.STEPS_MIN <= opts.steps <= P.STEPS_MAX:
-        errors.append((("options", "steps"), f"Must be between {P.STEPS_MIN} and {P.STEPS_MAX}."))
+    steps = opts.steps if "steps" in sent else model.steps[2]  # a request that names no steps gets the model's usual number, not Qwen's
+    if not model.steps[0] <= steps <= model.steps[1]:
+        errors.append((("options", "steps"), f"Must be between {model.steps[0]} and {model.steps[1]}."))
     if not 1 <= opts.num_images <= settings.max_images_per_run:
         errors.append((("options", "num_images"), f"Must be between 1 and {settings.max_images_per_run}."))
     if opts.seed is not None and not 0 <= opts.seed <= P.SEED_MAX:
         errors.append((("options", "seed"), f"Must be between 0 and {P.SEED_MAX}."))
-    if opts.cfg_scale is not None and not P.CFG_MIN <= opts.cfg_scale <= P.CFG_MAX:
-        errors.append((("options", "cfg_scale"), f"Must be between {P.CFG_MIN} and {P.CFG_MAX}."))
+    if opts.cfg_scale is not None and model.guidance is not None and not model.guidance[1] <= opts.cfg_scale <= model.guidance[2]:
+        errors.append((("options", "cfg_scale"), f"Must be between {model.guidance[1]:g} and {model.guidance[2]:g}."))
 
     if opts.draft:  # small by rule, because it is allowed to jump the queue (DESIGN.md §22.2)
         if req.mode != "generate":
@@ -600,7 +633,7 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
         else:
             if max(opts.width, opts.height) > settings.draft_size:
                 errors.append((("options", "width"), f"A draft is at most {settings.draft_size} pixels on its long side."))
-            if opts.steps > settings.draft_steps:
+            if steps > settings.draft_steps:
                 errors.append((("options", "steps"), f"A draft uses at most {settings.draft_steps} steps."))
             if opts.num_images != 1:
                 errors.append((("options", "num_images"), "A draft makes one image."))
@@ -612,19 +645,19 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
         else:
             full_ok = True
             for name, value in (("width", full.width), ("height", full.height)):
-                if not P.SIZE_MIN <= value <= P.SIZE_MAX:
-                    errors.append((("options", "full", name), f"Must be between {P.SIZE_MIN} and {P.SIZE_MAX} pixels."))
+                if not model.size_min <= value <= model.size_max:
+                    errors.append((("options", "full", name), f"Must be between {model.size_min} and {model.size_max} pixels."))
                     full_ok = False
-                elif value % P.SIZE_MULTIPLE:
-                    errors.append((("options", "full", name), f"Must be a multiple of {P.SIZE_MULTIPLE}."))
+                elif value % model.size_multiple:
+                    errors.append((("options", "full", name), f"Must be a multiple of {model.size_multiple}."))
                     full_ok = False
-            if full_ok and full.width * full.height > P.MAX_PIXELS:
+            if full_ok and full.width * full.height > model.max_pixels:
                 errors.append((
                     ("options", "full", "width"),
-                    f"{full.width}x{full.height} is {full.width * full.height / 1e6:.2f} MP; the limit is {P.MAX_PIXELS / 1e6:.1f} MP.",
+                    f"{full.width}x{full.height} is {full.width * full.height / 1e6:.2f} MP; the limit is {model.max_pixels / 1e6:.1f} MP.",
                 ))
-            if not P.STEPS_MIN <= full.steps <= P.STEPS_MAX:
-                errors.append((("options", "full", "steps"), f"Must be between {P.STEPS_MIN} and {P.STEPS_MAX}."))
+            if not model.steps[0] <= full.steps <= model.steps[1]:
+                errors.append((("options", "full", "steps"), f"Must be between {model.steps[0]} and {model.steps[1]}."))
             if full_ok and width is not None and height is not None and not (
                 full.width >= width and full.height >= height and (full.width, full.height) != (width, height)
             ):
@@ -681,7 +714,7 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
         negative_prompt=negative,
         width=width,
         height=height,
-        steps=opts.steps,
+        steps=steps,
         seed=seed,
         seed_was_random=seed_was_random,
         num_images=opts.num_images,
@@ -693,4 +726,5 @@ def _resolve_run(req: RunCreate, settings: Settings) -> ResolvedRun:
         local_edit=opts.local_edit,
         draft=opts.draft,
         full=opts.full,
+        image_model="" if model.is_default else model.id,
     )

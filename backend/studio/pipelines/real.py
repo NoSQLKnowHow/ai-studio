@@ -74,8 +74,8 @@ def _arch_mismatch(exc: BaseException) -> bool:
     return "no kernel image" in text or "not compatible with the current pytorch" in text
 
 
-def import_runtime() -> tuple[Any, Any]:
-    """Import torch and the pipeline class, translating every failure into PipelineUnavailable."""
+def import_runtime(class_name: str = PIPELINE_CLASS) -> tuple[Any, Any]:
+    """Import torch and the diffusers pipeline class `class_name` (Qwen-Image-2.1's unless another is named: DESIGN.md §52), translating every failure into PipelineUnavailable."""
     try:
         import torch
     except ImportError as exc:
@@ -93,15 +93,17 @@ def import_runtime() -> tuple[Any, Any]:
             hint="Usually a version clash between torch, transformers and diffusers. " + REBUILD_HINT,
         ) from exc
     try:
-        pipeline_cls = getattr(diffusers, PIPELINE_CLASS)
+        pipeline_cls = getattr(diffusers, class_name)
     except AttributeError as exc:
         raise PipelineUnavailable(
-            f"diffusers {getattr(diffusers, '__version__', '?')} does not provide {PIPELINE_CLASS}.",
-            hint="The image installs diffusers from a pinned GitHub commit that has it. " + REBUILD_HINT,
+            f"diffusers {getattr(diffusers, '__version__', '?')} does not provide {class_name}.",
+            hint=("The image installs diffusers from a pinned GitHub commit that has it. " + REBUILD_HINT) if class_name == PIPELINE_CLASS else
+                 f"This diffusers is too old for the model. Put a newer diffusers in a folder under STUDIO_IMAGE_LIBS and name that folder in the model's manifest (\"libs\"): "
+                 f"scripts/check_image_model.py says which release has {class_name}.",
         ) from exc
     except Exception as exc:  # e.g. transformers too old for the Qwen3-VL text encoder
         raise PipelineUnavailable(
-            f"Loading {PIPELINE_CLASS} failed: {describe_error(exc)}",
+            f"Loading {class_name} failed: {describe_error(exc)}",
             hint="A library in the image doesn't match what diffusers expects; the message names it. "
                  + REBUILD_HINT,
         ) from exc
@@ -109,7 +111,7 @@ def import_runtime() -> tuple[Any, Any]:
     # class (from diffusers.utils.dummy_*_objects) that only errors once you try to load a model.
     if type(pipeline_cls).__name__ == "DummyObject" or ".dummy_" in getattr(pipeline_cls, "__module__", ""):
         raise PipelineUnavailable(
-            f"diffusers is installed, but {PIPELINE_CLASS} is only a placeholder: its PyTorch or transformers "
+            f"diffusers is installed, but {class_name} is only a placeholder: its PyTorch or transformers "
             "side failed to import.",
             hint="Usually transformers is missing or doesn't match; "
                  "`python -c 'import transformers'` in the container shows why. " + REBUILD_HINT,
@@ -176,7 +178,7 @@ def normalize_alpha(image: Image.Image) -> Image.Image:
     return image
 
 
-def translate_load_error(exc: Exception, torch: Any, offline: bool) -> PipelineError:
+def translate_load_error(exc: Exception, torch: Any, offline: bool, setting: str = "STUDIO_MODEL") -> PipelineError:
     names = _names(exc)
     status = getattr(getattr(exc, "response", None), "status_code", None)
     text = str(exc).lower()
@@ -199,7 +201,7 @@ def translate_load_error(exc: Exception, torch: Any, offline: bool) -> PipelineE
     if names & ACCESS_NAMES or status in (401, 403):
         return PipelineLoadError(
             f"Cannot access the model on Hugging Face: {exc}",
-            hint="Check STUDIO_MODEL. If the model is gated or private, accept its terms on huggingface.co and "
+            hint=f"Check {setting}. If the model is gated or private, accept its terms on huggingface.co and "
                  "set HF_TOKEN in the .env file.",
         )
     if names & NETWORK_NAMES or "couldn't connect" in text or "connection" in text:

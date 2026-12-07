@@ -36,6 +36,10 @@ def worker_env(settings: Optional[Settings] = None, kind: str = "image", engine:
         env["STUDIO_MUSIC_STABLE_AUDIO_DTYPE"] = settings.music_stable_audio_dtype  # the precision Stable Audio is loaded in, "" = its default (§51.13); read by its pipeline
     if kind == "speech" and engine and settings is not None and settings.speech_libs is not None:
         paths.insert(0, str(settings.speech_libs / engine))
+    if kind == "image" and engine and settings is not None and settings.image_libs is not None:  # another image model whose manifest names a diffusers of its own (DESIGN.md §52.7)
+        libs = settings.image_registry().models[engine].libs if engine in settings.image_registry().models else ""
+        if libs:
+            paths.insert(0, str(settings.image_libs / libs))
     env["PYTHONPATH"] = os.pathsep.join(p for p in paths if p)
     env["PYTHONUNBUFFERED"] = "1"
     env.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
@@ -56,6 +60,10 @@ class WorkerClient:
         self._reader: Optional[asyncio.Task] = None
         self._stopping = False
 
+    def _image_repo(self) -> str:
+        """What the image worker loads: STUDIO_MODEL for the studio's own model, and the repository (or folder) the manifest names for another one."""
+        return self._settings.image_registry().info(self.engine).repo if self.engine else self._settings.model
+
     def command(self, probe: bool = False) -> list[str]:
         s = self._settings
         cmd = [
@@ -64,7 +72,7 @@ class WorkerClient:
             "--pipeline", s.pipeline,
             "--data-dir", str(s.data_dir),
             # a video engine has no model id of its own: its files are found from the engine config below
-            "--model", s.music_repo_for(self.engine) if self.kind == "music" else s.speech_model_for(self.engine) if self.kind == "speech" else "" if self.kind == "video" else s.model,
+            "--model", s.music_repo_for(self.engine) if self.kind == "music" else s.speech_model_for(self.engine) if self.kind == "speech" else "" if self.kind == "video" else self._image_repo(),
             "--hub-mode", s.hub_mode,
             "--fake-step-delay-ms", str(s.fake_step_delay_ms),
         ]
@@ -72,6 +80,8 @@ class WorkerClient:
             cmd += ["--engine", self.engine, "--variant", self.variant]
         if self.kind == "music":  # which of the music models (DESIGN.md §51); an empty engine is the studio's default
             cmd += ["--engine", music_models.info(self.engine or s.music_default).id]
+        if self.kind == "image" and self.engine:  # another image model than the studio's own (DESIGN.md §52.4): which one, and its whole profile, so that the worker never reads the person's folder
+            cmd += ["--engine", self.engine, "--engine-config", json.dumps(s.image_registry().info(self.engine).to_dict(), separators=(",", ":"))]
         if self.kind == "video":  # the engine and its quality, and what the server knows of the environment the engine runs in (DESIGN.md §46.6)
             cmd += ["--engine", self.engine, "--variant", self.variant, "--engine-config", json.dumps(s.video_engine_config(), separators=(",", ":"))]
         if s.cpu_offload:
