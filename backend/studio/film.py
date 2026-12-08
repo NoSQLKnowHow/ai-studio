@@ -6,8 +6,14 @@ The film is made by ffmpeg, the program the Video tab already needs (§46.8), ru
   - `make_film` runs the command, **writes into a `.part` file and moves it into place only when ffmpeg succeeded and the file is there**, so that a film that was interrupted never looks finished.
 
 Choices (DESIGN.md §56.3): the film is H.264 at 25 frames a second and the pictures' own shape (at most 1280 on the long side, both sides even, as H.264 needs); a still picture is moved with
-`zoompan` (a slow push in, or a drift, never faster than the eye can ignore); the cross-fade is ffmpeg's `xfade`; the soundtrack is cut to the film's length and faded in over a second and out
-over two. A picture is first scaled to twice the film's size so that the move is smooth and not stepped (zoompan moves in whole pixels).
+`perspective` (a slow push in, or a drift, never faster than the eye can ignore); the cross-fade is ffmpeg's `xfade`; the soundtrack is cut to the film's length and faded in over a second and out
+over two.
+
+**Why `perspective` and not `zoompan` (DESIGN.md §56.6):** `zoompan` cuts out a rectangle of WHOLE pixels of its input for every frame, so the picture moves in whole-pixel steps of the input. Scaled to
+twice the film's size first, as 1.32 did, that is steps of half a pixel of the film that come and go unevenly: a marker in the picture strayed 0.3 px (at most 0.7 px) from a smooth path and its speed
+changed by up to 1.5 px between two frames, which is a plain shake on a slow push, and it still showed at 8 times the size (0.4 px). `perspective` with `eval=frame` takes its four corners as
+expressions of the frame number in FRACTIONS of a pixel and samples with a cubic filter, so the same marker strays 0.015 px (at most 0.06 px) and its speed changes by 0.12 px, the encoder's own noise.
+The picture is scaled once to `CANVAS` times the film's size (so that, at the end of a push, there is still at least as much picture as film) and scaled down to the film's size after the move.
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ from typing import Optional, Sequence
 
 FPS = 25
 LONG_SIDE = 1280
+CANVAS = 1.5  # the picture is made this many times the film's size before it is moved and made the film's size after: at the end of a push (15 %) each pixel of the film is still made of more than one of the canvas
 SECONDS_MIN, SECONDS_MAX, SECONDS_DEFAULT = 2.0, 10.0, 4.0
 FADE_MIN, FADE_MAX, FADE_DEFAULT = 0.3, 1.5, 0.8
 MOTIONS = ("push", "drift", "still")
@@ -75,23 +82,36 @@ def plan(picture_size: tuple[int, int], scenes: int, seconds: float, fade: float
     return FilmPlan(width, height, seconds, fade, motion, scenes)
 
 
-def _zoompan(plan_: FilmPlan, frames: int, index: int) -> str:
-    """The filter that moves slowly across one picture for `frames` frames. The picture has already been scaled to twice the film's size. The picture comes in as a LOOPED VIDEO (one frame for
-    every frame of its time), so zoompan is told `d=1`: it makes one frame for each frame that comes in, and `on` counts them. (With `d=frames`, as for a single still image, it would make
-    `frames` frames for each of the `frames` that come in: 100 times too many, which is slow and wrong.)"""
-    size = f"{plan_.width}x{plan_.height}"
+PUSH = 0.15  # a push in is 15 % over the whole time a picture is shown
+DRIFT_ZOOM = 1.12  # a drift is made at this zoom, and slides across what that leaves out of the picture
+
+
+def _canvas(plan_: FilmPlan) -> tuple[int, int]:
+    """The size a picture is made before it is moved: `CANVAS` times the film's, both sides even."""
+    even = lambda value: max(2, int(value * CANVAS / 2 + 0.5) * 2)  # noqa: E731
+    return even(plan_.width), even(plan_.height)
+
+
+def _move(plan_: FilmPlan, frames: int, index: int) -> str:
+    """The filter that moves slowly across one picture, which has been made the canvas's size, for `frames` frames; "" for a picture that does not move.
+
+    It is `perspective` with `sense=source`: the four corners are the four corners, in the picture, of the part of it that is the whole frame now, and they are EXPRESSIONS evaluated for every frame
+    (`eval=frame`) in whole and fractional pixels of the picture (`W` and `H` are its size, `on` the number of the frame being made, counted from 0): that is what makes the move smooth, where a
+    crop in whole pixels is not (see the module's words). The picture comes in as a LOOPED VIDEO, one frame for every frame of its time, so `on` runs from 0 to `frames - 1` and the move ends
+    where the cross-fade does. Corners: left top, right top, left bottom, right bottom."""
     if plan_.motion == "still":
-        return f"zoompan=z=1:d=1:s={size}:fps={FPS}"
-    step = 0.15 / frames  # a push of 15 % over the whole time the picture is shown
+        return ""
     if plan_.motion == "push":
-        z = f"min(1+{step:.7f}*on,1.15)"
-        x, y = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+        zoom = f"min(1+{PUSH / frames:.7f}*on,{1 + PUSH})"
+        left, right = f"W/2-W/(2*{zoom})", f"W/2+W/(2*{zoom})"
+        top, bottom = f"H/2-H/(2*{zoom})", f"H/2+H/(2*{zoom})"
     else:  # drift: a little in, and across: left to right on one picture, right to left on the next, so that a run of pictures does not all slide the same way
-        z = "1.12"
-        travel = "(iw-iw/zoom)*on/" + str(frames)
-        x = travel if index % 2 == 0 else f"(iw-iw/zoom)-{travel}"
-        y = "ih/2-(ih/zoom/2)"
-    return f"zoompan=z='{z}':x='{x}':y='{y}':d=1:s={size}:fps={FPS}"
+        progress = f"(on/{frames})" if index % 2 == 0 else f"(1-on/{frames})"
+        left = f"(W-W/{DRIFT_ZOOM})*{progress}"
+        right = f"{left}+W/{DRIFT_ZOOM}"
+        top, bottom = f"H/2-H/(2*{DRIFT_ZOOM})", f"H/2+H/(2*{DRIFT_ZOOM})"
+    return (f"perspective=x0='{left}':y0='{top}':x1='{right}':y1='{top}':x2='{left}':y2='{bottom}':x3='{right}':y3='{bottom}':"
+            f"interpolation=cubic:sense=source:eval=frame")
 
 
 def build_command(ffmpeg: str, pictures: Sequence[Path], out: Path, plan_: FilmPlan, soundtrack: Optional[Path] = None) -> list[str]:
@@ -107,9 +127,14 @@ def build_command(ffmpeg: str, pictures: Sequence[Path], out: Path, plan_: FilmP
         cmd += ["-i", str(soundtrack)]
     parts = []
     for index in range(plan_.scenes):
-        # scaled to cover twice the film's size and cut to its shape (the pictures are the shape of the film, so nothing is lost but a hair), then moved
-        parts.append(f"[{index}:v]scale={plan_.width * 2}:{plan_.height * 2}:force_original_aspect_ratio=increase,crop={plan_.width * 2}:{plan_.height * 2},setsar=1,"
-                     f"{_zoompan(plan_, frames, index)},format=yuv420p[v{index}]")
+        # scaled to cover the canvas and cut to its shape (the pictures are the shape of the film, so nothing is lost but a hair), moved, then made the film's size; a picture that stays still is made
+        # the film's size at once
+        if plan_.motion == "still":
+            parts.append(f"[{index}:v]scale={plan_.width}:{plan_.height}:force_original_aspect_ratio=increase:flags=lanczos,crop={plan_.width}:{plan_.height},setsar=1,format=yuv420p[v{index}]")
+        else:
+            cw, ch = _canvas(plan_)
+            parts.append(f"[{index}:v]scale={cw}:{ch}:force_original_aspect_ratio=increase:flags=lanczos,crop={cw}:{ch},setsar=1,{_move(plan_, frames, index)},"
+                         f"scale={plan_.width}:{plan_.height}:flags=lanczos,format=yuv420p[v{index}]")
     last = "v0"
     for index in range(1, plan_.scenes):
         offset = index * (plan_.seconds - plan_.fade)

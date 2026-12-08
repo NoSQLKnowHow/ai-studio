@@ -7,7 +7,9 @@ What these protect, in a person's terms:
     faded, and nothing the person typed ever reaches a shell (the command is a list);
   - **a film is finished or it is not there**: it is written to a `.part` name and moved into place only when ffmpeg succeeded; a failed or interrupted run leaves no file that looks done, and
     ffmpeg's own words are kept, because they say what is wrong;
-  - **it really plays**: with a real ffmpeg, the file that comes out has the planned size and length, a video stream, and an audio stream exactly when there is a soundtrack.
+  - **it really plays**: with a real ffmpeg, the file that comes out has the planned size and length, a video stream, and an audio stream exactly when there is a soundtrack;
+  - **the move is smooth** (DESIGN.md §56.6): with a real ffmpeg, a marker in a picture follows its path to within a few hundredths of a pixel, and the picture really goes in (or across) by the
+    distance and the way it should. The 1.32 film shook: the move was made of whole-pixel steps (`zoompan`), and a marker strayed 0.7 px from its path.
 """
 
 from __future__ import annotations
@@ -18,8 +20,9 @@ import subprocess
 import wave
 from pathlib import Path
 
+import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from studio import film as F
 
@@ -105,20 +108,30 @@ def test_the_cross_fades_start_where_the_arithmetic_says(tmp_path):
     assert cmd[cmd.index("-t", cmd.index("-map")) + 1] == "13.600"  # the film is cut to its planned length (4 x 4 - 3 x 0.8)
 
 
-def test_each_picture_is_scaled_to_twice_the_film_cut_to_its_shape_and_moved(tmp_path):
+def test_each_picture_is_scaled_to_the_canvas_cut_to_its_shape_moved_and_made_the_films_size(tmp_path):
     g = graph(command(tmp_path)[0])
-    assert g.count("scale=2560:1440:force_original_aspect_ratio=increase,crop=2560:1440,setsar=1,zoompan=") == 3
-    assert "s=1280x720:fps=25" in g and ",format=yuv420p[v0]" in g
+    assert F.CANVAS == 1.5 and F._canvas(F.plan((1536, 864), 3, 4.0, 0.8, "push")) == (1920, 1080)  # (one and a half times 1280 x 720)
+    assert g.count("scale=1920:1080:force_original_aspect_ratio=increase:flags=lanczos,crop=1920:1080,setsar=1,perspective=") == 3
+    assert g.count(",scale=1280:720:flags=lanczos,format=yuv420p[v") == 3  # and made the film's size AFTER the move, with a filter that looks at every pixel it takes in
+
+
+def test_the_move_is_made_in_fractions_of_a_pixel_and_not_in_whole_pixels(tmp_path):
+    """The shake of the 1.32 film: `zoompan` cuts whole pixels. `perspective` takes its corners as expressions of the frame, per frame, and samples between pixels with a cubic filter."""
+    for motion in ("push", "drift"):
+        g = graph(command(tmp_path, motion=motion)[0])
+        assert "zoompan" not in g
+        assert g.count("perspective=") == 3 and g.count(":interpolation=cubic:sense=source:eval=frame") == 3
 
 
 def test_a_push_goes_in_over_the_whole_time_and_a_drift_alternates_its_way(tmp_path):
     push = graph(command(tmp_path, motion="push")[0])
-    assert "z='min(1+0.0015000*on,1.15)'" in push and ":d=1:" in push  # (0.15 over the 100 frames a picture is shown; one frame out for each frame in)
+    assert "min(1+0.0015000*on,1.15)" in push  # (0.15 over the 100 frames a picture is shown)
+    assert "x0='W/2-W/(2*min(1+0.0015000*on,1.15))'" in push and "x1='W/2+W/(2*min(1+0.0015000*on,1.15))'" in push  # the window is the middle of the picture, 1/zoom of it
     drift = graph(command(tmp_path, motion="drift")[0])
     first, second = [part for part in drift.split(";") if part.startswith("[0:v]") or part.startswith("[1:v]")]
-    assert "x='(iw-iw/zoom)*on/100'" in first and "x='(iw-iw/zoom)-(iw-iw/zoom)*on/100'" in second  # left to right, then right to left
+    assert "x0='(W-W/1.12)*(on/100)'" in first and "x0='(W-W/1.12)*(1-on/100)'" in second  # left to right, then right to left
     still = graph(command(tmp_path, motion="still")[0])
-    assert "zoompan=z=1:d=1:s=1280x720:fps=25" in still
+    assert "perspective" not in still and "scale=1280:720:force_original_aspect_ratio=increase:flags=lanczos,crop=1280:720,setsar=1,format=yuv420p[v0]" in still  # (it is made the film's size at once)
 
 
 def test_a_soundtrack_is_cut_to_the_films_length_and_faded_in_and_out(tmp_path):
@@ -258,3 +271,110 @@ def test_a_picture_that_cannot_be_read_is_told_before_ffmpeg_runs_and_leaves_not
         F.make_film("ffmpeg", files, tmp_path / "film.mp4", F.plan((128, 72), 2, 2.0, 0.5, "push"))
     assert "cannot be read: p0.png" in caught.value.message and "Make that scene again" in caught.value.hint
     assert "cmd" not in seen and not list(tmp_path.glob("film.mp4*"))
+
+
+# ---------------------------------------------------------------------------------------------------------------- the move is smooth (DESIGN.md section 56.6)
+# A picture of bright disks on a dark ground is made into a film with a REAL ffmpeg, every frame is read back, and each disk's centre is found in every frame to a fraction of a pixel (its
+# brightness-weighted centre, in a window that follows it). A smooth move puts every disk on a straight path at an even speed (the zoom grows evenly, and a disk's place is the centre plus its
+# distance from it times the zoom). What is measured is how far each disk strays from that path and how much its speed changes from one frame to the next; and, so that "smooth because it does not
+# move" cannot pass, how far it went, and which way.
+MARK_W, MARK_H = 1536, 1024  # the shape and size of a picture the image model makes
+MARKS = [(-560, -300), (-300, 200), (260, -250), (540, 280), (60, 330)]  # where the disks are, from the middle of the picture, in its pixels
+
+
+def marked_picture(path: Path) -> Path:
+    big = Image.new("L", (MARK_W * 4, MARK_H * 4), 20)  # drawn four times the size and made smaller, so that the disks' edges are soft and their centres can be found to a fraction of a pixel
+    draw = ImageDraw.Draw(big)
+    for dx, dy in MARKS:
+        cx, cy, r = (MARK_W / 2 + dx) * 4, (MARK_H / 2 + dy) * 4, 14 * 4
+        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=235)
+    big.resize((MARK_W, MARK_H), Image.LANCZOS).convert("RGB").save(path)
+    return path
+
+
+def read_frames(video: Path, plan_: F.FilmPlan) -> np.ndarray:
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vf", "format=gray", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, dtype=np.uint8).reshape(-1, plan_.height, plan_.width).astype(np.float64)
+
+
+def follow(frames: np.ndarray, start: tuple[float, float]) -> np.ndarray:
+    """A disk's centre in every frame, from where it is in the first (a window that follows it, so that it is never cut off); a disk that leaves the picture ends its own path."""
+    cx, cy = start
+    path = []
+    for frame in frames:
+        x0, y0 = int(round(cx)) - 40, int(round(cy)) - 40
+        window = frame[max(y0, 0):y0 + 80, max(x0, 0):x0 + 80]
+        weight = np.clip(window - 60.0, 0, None)
+        total = weight.sum()
+        if total == 0:
+            break
+        ys, xs = np.mgrid[0:window.shape[0], 0:window.shape[1]]
+        cx, cy = (xs * weight).sum() / total + max(x0, 0), (ys * weight).sum() / total + max(y0, 0)
+        path.append((cx, cy))
+    return np.array(path)
+
+
+def roughness(path: np.ndarray) -> tuple[float, float, float]:
+    """(rms distance from the straight path, the largest distance, the largest change of speed between two frames), in pixels of the film."""
+    t = np.arange(len(path))
+    off = np.concatenate([path[:, axis] - np.polyval(np.polyfit(t, path[:, axis], 1), t) for axis in (0, 1)])
+    return float(np.sqrt((off ** 2).mean())), float(np.abs(off).max()), float(np.abs(np.diff(np.diff(path, axis=0), axis=0)).max())
+
+
+def film_of_marks(tmp_path, motion: str) -> tuple[np.ndarray, F.FilmPlan]:
+    pics = [marked_picture(tmp_path / "a.png"), marked_picture(tmp_path / "b.png")]
+    plan_ = F.plan((MARK_W, MARK_H), 2, 2.0, 0.3, motion)  # two pictures of two seconds (50 frames), a cross-fade of 8 frames between them
+    out = tmp_path / "marks.mp4"
+    F.make_film(shutil.which("ffmpeg"), pics, out, plan_)
+    return read_frames(out, plan_), plan_
+
+
+# The measured values (rms / largest distance / largest change of speed), of the 1.32 film (`zoompan`, twice the size): 0.31 / 0.74 / 1.53 px; of this one: 0.016 / 0.055 / 0.12 px. The limits are
+# a few times what is measured now and a few times under what shook.
+SMOOTH_RMS, SMOOTH_WORST, SMOOTH_SPEED = 0.05, 0.12, 0.30
+
+
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="needs ffmpeg and ffprobe")
+def test_a_push_is_smooth_and_really_goes_in_by_the_distance_it_should(tmp_path):
+    frames, plan_ = film_of_marks(tmp_path, "push")
+    each = int(round(plan_.seconds * F.FPS))  # frames of the first picture
+    first = frames[: each - int(round(plan_.fade * F.FPS))]  # (before the cross-fade starts)
+    scale = plan_.width / MARK_W
+    for dx, dy in MARKS:
+        path = follow(first, (plan_.width / 2 + dx * scale, plan_.height / 2 + dy * scale))
+        assert len(path) == len(first), (dx, dy)  # (the disk stayed in the picture)
+        rms, worst, speed = roughness(path)
+        assert rms < SMOOTH_RMS and worst < SMOOTH_WORST and speed < SMOOTH_SPEED, (dx, dy, rms, worst, speed)
+        zoom_end = 1 + F.PUSH * (len(first) - 1) / each  # the zoom the move had reached at the last frame measured
+        expected = np.array([dx, dy]) * scale * (zoom_end - 1)  # it goes OUT from the middle by its distance from it times the change of zoom
+        assert np.abs((path[-1] - path[0]) - expected).max() < 0.6, (dx, dy, path[-1] - path[0], expected)
+
+
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="needs ffmpeg and ffprobe")
+def test_a_drift_is_smooth_and_slides_across_by_its_travel_one_way_and_then_the_other(tmp_path):
+    frames, plan_ = film_of_marks(tmp_path, "drift")
+    each, fade = int(round(plan_.seconds * F.FPS)), int(round(plan_.fade * F.FPS))
+    width = plan_.width
+    travel = (F.DRIFT_ZOOM - 1) * width  # across the whole time: the window slides over what the zoom leaves out, 12 % of the film's width
+
+    def where(dx: float, dy: float, progress: float) -> tuple[float, float]:  # a disk's place at a point of the slide (0 = the window at the left edge of the picture)
+        return ((MARK_W / 2 + dx - (MARK_W - MARK_W / F.DRIFT_ZOOM) * progress) * F.DRIFT_ZOOM * width / MARK_W, plan_.height / 2 + dy * (width / MARK_W) * F.DRIFT_ZOOM)
+
+    measured = 0
+    for name, part, first_on, sign in (("first picture, left to right", frames[: each - fade], 0, -1), ("second picture, right to left", frames[each: each + (each - fade)], fade, +1)):
+        # (the second picture is on its own from frame `each` of the film: the cross-fade is over; it has been shown for `fade` frames of its own by then)
+        for dx, dy in MARKS:
+            p0 = first_on / each if sign < 0 else 1 - first_on / each
+            p1 = (first_on + len(part) - 1) / each if sign < 0 else 1 - (first_on + len(part) - 1) / each
+            start, end = where(dx, dy, p0), where(dx, dy, p1)
+            if not (60 < start[0] < width - 60 and 60 < end[0] < width - 60):
+                continue  # a disk that leaves the picture during the slide is not measured
+            path = follow(part, start)
+            assert len(path) == len(part), (name, dx, dy)
+            rms, worst, speed = roughness(path)
+            assert rms < SMOOTH_RMS and worst < SMOOTH_WORST and speed < SMOOTH_SPEED, (name, dx, dy, rms, worst, speed)
+            net = path[-1] - path[0]
+            assert abs(net[0] - (end[0] - start[0])) < 0.6 and abs(net[1]) < 0.3, (name, dx, dy, net, end[0] - start[0])  # it slid by exactly the window's travel...
+            assert np.sign(net[0]) == sign and abs(net[0]) > 0.5 * travel * len(part) / each / 2, (name, dx, dy, net)  # ...and the way it should
+            measured += 1
+    assert measured >= 4, "too few disks stayed in the picture to say anything"
