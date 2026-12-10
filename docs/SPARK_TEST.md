@@ -1148,7 +1148,9 @@ Press **Unload from memory**: **good:** `ollama ps` shows nothing loaded and `Me
 
 **l) On a phone.** Open the tab on your phone. **Good:** the tab bar does not scroll sideways, *Prompt builder* wraps onto two lines, and a switch (*Chat | Prompt | Library*) shows one column at a time. Send a message, and switch away to *Library* while it is being written: **good:** the reply carries on.
 
-**Send back:** the `ls -l data/studio.sqlite*` line; from (a) what Test connection showed; from (b) and (c) the times; from (d) the counts; from (e) your judgement of the questions; from (g) your verdict on the pictures and from (h) on the description; from (j) the memory numbers; and anything that did not match "Good", with the browser and device.
+**m) Several chats at once (new in 1.32).** Open a chat and send *a lighthouse in a storm*; **while it is being written**, press **New chat**, write *a harbour at dawn* and send. **Good:** the second chat's Send was not disabled; it says *Waiting for another reply…*; the list says *Writing…* beside the first and *Waiting* beside the second; the second is answered after the first, and when the first's reply came while the second was open the list says *New reply* beside it until you open it. Try three chats at once (*Waiting for 2 other replies…*, then *another reply*). Press **Stop** in a chat that is waiting: **good:** it ends at once and the others go on. **Write down** how long the second and third chats waited, and whether `STUDIO_BUILDER_AT_ONCE=2` (with Ollama set to serve two at once) made both faster or both slower.
+
+**Send back:** the `ls -l data/studio.sqlite*` line; from (a) what Test connection showed; from (b) and (c) the times; from (d) the counts; from (e) your judgement of the questions; from (g) your verdict on the pictures and from (h) on the description; from (j) the memory numbers; from (m) how long each waited; and anything that did not match "Good", with the browser and device.
 
 ## 31. The Speech tab: four voice engines, on your Spark (new in 1.20)
 

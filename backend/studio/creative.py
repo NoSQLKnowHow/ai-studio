@@ -257,7 +257,7 @@ def make_router() -> APIRouter:
                 return _error(404, "One of the pictures is not there.", "not_found")
             shown.append(await asyncio.to_thread(picture_for_model, data))
         try:
-            async with request.app.state.builder_slots:
+            async with request.app.state.builder_slots.hold():
                 return await asyncio.to_thread(looks_mod.describe, builder, shown)
         except OllamaError as exc:
             return _ollama_error(exc)

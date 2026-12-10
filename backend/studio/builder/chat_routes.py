@@ -1,6 +1,7 @@
 """The chat routes of the Prompt builder (DESIGN.md section 37.4): chats, their messages (streamed), Stop, and the pictures attached to a chat.
 
-A reply is written by `engine.BuilderEngine` in a thread and sent here as server-sent events: `waiting` (another reply is being written; this one is next), `busy` (an image
+A reply is written by `engine.BuilderEngine` in a thread and sent here as server-sent events: `waiting` (`ahead`: how many replies must be done before this one; sent again when that
+changes; a stopped reply leaves the line at once, DESIGN.md §58), `busy` (an image
 is being made, so this may be slower), `start`, `context`, `thinking`, `delta` (the reply's text so far), `retry` (the answer was not in the structure asked for, asking again),
 then `result`, or `stopped`, or `error`. Closing the connection stops the reply and keeps none of it; **Stop** (its own route) stops it and keeps what was written (rule 6).
 """
@@ -26,9 +27,11 @@ from .instructions import INTENTS
 from .ollama import OllamaError
 from .routes import STATUS_FOR, not_set_up
 from .schema import DETAILS, FOR_KINDS
+from .slots import ReplySlots
 
 log = logging.getLogger("studio.builder")
 WORDS_MAX = 4000  # the longest message a person may send
+WAIT_POLL_S = 0.2  # a reply that waits looks this often at its place in the line, and at whether it was stopped
 
 
 def error(status: int, detail: str, code: str) -> JSONResponse:
@@ -287,45 +290,55 @@ def add_chat_routes(app: FastAPI) -> None:
                            similar=body.similar, exclude=body.exclude, retry=body.retry, run_note=run_note(db, body.run_id) if body.run_id else "")
         job = ReplyJob()
         registry[chat_id] = job
-        slots: asyncio.Semaphore = request.app.state.builder_slots
+        slots: ReplySlots = request.app.state.builder_slots
         bus = request.app.state.bus
 
         async def stream():
             queue: asyncio.Queue[Optional[Event]] = asyncio.Queue()
             loop = asyncio.get_running_loop()
             worker: Optional[asyncio.Future[None]] = None
+            turn = slots.turn()  # in the line from the moment the message is here: first come, first served (rule 9)
             try:
-                if slots.locked():  # one reply at a time (rule 9): this one waits its turn, and says so
-                    yield format_sse("waiting", {})
-                async with slots:
-                    if job.stopped:
+                await asyncio.sleep(0)  # (a free slot is taken at once, and then there is no line to say anything about)
+                told: Optional[int] = None
+                while not turn.ready.done():
+                    if job.stopped:  # Stop while waiting: out of the line at once, with nothing written and nothing kept
                         yield format_sse("stopped", {"message": None})
                         return
-                    if db.read_one("SELECT 1 FROM runs WHERE status = 'running' AND mode != 'music' LIMIT 1") is not None:
-                        yield format_sse("busy", {"images": True})  # the GPU is making a picture: replies may be slower
+                    if turn.ahead != told:  # this one waits, and says for how many others, again whenever that changes
+                        told = turn.ahead
+                        yield format_sse("waiting", {"ahead": told})
+                    await asyncio.wait({turn.ready}, timeout=WAIT_POLL_S)
+                await turn.ready
+                if job.stopped:
+                    yield format_sse("stopped", {"message": None})
+                    return
+                if db.read_one("SELECT 1 FROM runs WHERE status = 'running' AND mode != 'music' LIMIT 1") is not None:
+                    yield format_sse("busy", {"images": True})  # the GPU is making a picture: replies may be slower
 
-                    def work() -> None:
-                        try:
-                            for event in engine.reply(chat_id, req, job):
-                                loop.call_soon_threadsafe(queue.put_nowait, event)
-                        except OllamaError as exc:
-                            loop.call_soon_threadsafe(queue.put_nowait, Event("error", {"code": f"ollama_{exc.kind}", "message": exc.message, "hint": exc.hint, "status": STATUS_FOR.get(exc.kind, 502)}))
-                        except Exception:  # a bug: say so briefly, log the rest, and leave the chat as it was
-                            log.exception("a Prompt builder reply failed")
-                            loop.call_soon_threadsafe(queue.put_nowait, Event("error", {"code": "builder_failed", "message": "The builder hit a problem it didn't expect.",
-                                                                                          "hint": "Try again; the details are in the studio's log.", "status": 500}))
-                        finally:
-                            loop.call_soon_threadsafe(queue.put_nowait, None)
+                def work() -> None:
+                    try:
+                        for event in engine.reply(chat_id, req, job):
+                            loop.call_soon_threadsafe(queue.put_nowait, event)
+                    except OllamaError as exc:
+                        loop.call_soon_threadsafe(queue.put_nowait, Event("error", {"code": f"ollama_{exc.kind}", "message": exc.message, "hint": exc.hint, "status": STATUS_FOR.get(exc.kind, 502)}))
+                    except Exception:  # a bug: say so briefly, log the rest, and leave the chat as it was
+                        log.exception("a Prompt builder reply failed")
+                        loop.call_soon_threadsafe(queue.put_nowait, Event("error", {"code": "builder_failed", "message": "The builder hit a problem it didn't expect.",
+                                                                                      "hint": "Try again; the details are in the studio's log.", "status": 500}))
+                    finally:
+                        loop.call_soon_threadsafe(queue.put_nowait, None)
 
-                    worker = loop.run_in_executor(None, work)
-                    while True:
-                        event = await queue.get()
-                        if event is None:
-                            break
-                        yield format_sse(event.name, event.data)
-                        if event.name in ("result", "stopped"):
-                            bus.publish("builder.changed", {"kind": "chat", "id": chat_id})
+                worker = loop.run_in_executor(None, work)
+                while True:
+                    event = await queue.get()
+                    if event is None:
+                        break
+                    yield format_sse(event.name, event.data)
+                    if event.name in ("result", "stopped"):
+                        bus.publish("builder.changed", {"kind": "chat", "id": chat_id})
             finally:
+                turn.close()  # out of the line, or the slot given back: whichever it was
                 job.stop(keep=False)  # the connection closed, or the reply is over: either way nothing more is to be written, and nothing partial is kept
                 registry.pop(chat_id, None)
 

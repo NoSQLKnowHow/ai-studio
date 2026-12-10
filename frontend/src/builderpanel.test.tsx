@@ -343,3 +343,84 @@ describe("what the model writes", () => {
     expect((window as unknown as { __owned?: number }).__owned).toBeUndefined();
   });
 });
+
+// ------------------------------------------------------------------ several chats at once (DESIGN.md §58, criteria 664 to 669)
+// Until 1.32 the composer of EVERY chat was disabled while a reply was being written in any one, so a second chat could never be written in and never reached the server's line. These
+// play what a person does: a reply is going in one chat, they open another, write in it and send, and the list says what each chat is doing.
+describe("several chats at once", () => {
+  type Open = { chat: string; emit: (e: ReplyEvent) => void; end: () => void };
+  const twoChats = () => {
+    const open: Open[] = [];
+    const saved: Record<string, ReturnType<typeof person>[]> = { c1: [person(1, "idea"), reply(2, { reply: "Lovely lighthouse." })], c2: [person(1, "idea"), reply(2, { reply: "Lovely harbour." })] };
+    const api = makeApi({
+      listChats: vi.fn(async () => ({ chats: [{ ...info({ id: "c1", title: "A lighthouse" }), last_text: "", message_count: 2 }, { ...info({ id: "c2", title: "A harbour" }), last_text: "", message_count: 2 }] })),
+      getChat: vi.fn(async (id: string) => full(saved[id] ?? [], { chat: info({ id, title: id === "c1" ? "A lighthouse" : "A harbour" }) })),
+      send: vi.fn((chat: string, _body: unknown, emit: (e: ReplyEvent) => void) => new Promise<void>((end) => { open.push({ chat, emit, end }); })),
+    });
+    return { api, open, saved };
+  };
+  const chatButton = (name: RegExp) => screen.findByRole("button", { name });
+  const write = (text: string) => fireEvent.change(screen.getByLabelText(/Your reply|What's the idea\?/), { target: { value: text } });
+
+  it("lets a second chat be written in and sent while the first has a reply being written, and sends both", async () => {
+    const { api, open } = twoChats();
+    setup(api);
+    fireEvent.click(await chatButton(/^A lighthouse/));
+    await screen.findByText("Lovely lighthouse.");
+    write("make it taller");
+    fireEvent.click(screen.getByRole("button", { name: /^Send$/ }));
+    await waitFor(() => expect(open).toHaveLength(1));
+    expect(await screen.findByRole("button", { name: /Stop/ })).toBeTruthy(); // the first chat's reply is on its way
+    fireEvent.click(await chatButton(/^A harbour/));
+    await screen.findByText("Lovely harbour.");
+    expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull(); // the second chat is its own: it has no reply on its way
+    write("more boats");
+    expect((screen.getByRole("button", { name: /^Send$/ }) as HTMLButtonElement).disabled).toBe(false); // it can be sent
+    fireEvent.click(screen.getByRole("button", { name: /^Send$/ }));
+    await waitFor(() => expect(open).toHaveLength(2));
+    expect(open.map((o) => o.chat)).toEqual(["c1", "c2"]); // both are on their way, and the server's line puts them in order
+    expect((api.send.mock.calls[1] as unknown as [string, Record<string, unknown>])[1]).toMatchObject({ text: "more boats" });
+  });
+
+  it("says in the chat that it waits behind other replies, and how many", async () => {
+    const { api, open } = twoChats();
+    setup(api);
+    fireEvent.click(await chatButton(/^A harbour/));
+    await screen.findByText("Lovely harbour.");
+    write("more boats");
+    fireEvent.click(screen.getByRole("button", { name: /^Send$/ }));
+    await waitFor(() => expect(open).toHaveLength(1));
+    open[0].emit({ name: "waiting", ahead: 1 });
+    expect(await screen.findByText("Waiting for another reply…")).toBeTruthy();
+    open[0].emit({ name: "waiting", ahead: 3 }); // told again when the line changes
+    expect(await screen.findByText("Waiting for 3 other replies…")).toBeTruthy();
+    open[0].emit({ name: "start", seq: 3 });
+    await waitFor(() => expect(screen.queryByText(/Waiting for/)).toBeNull());
+  });
+
+  it("marks each chat in the list with what its reply is doing, and a chat whose reply came while another was open", async () => {
+    const { api, open, saved } = twoChats();
+    setup(api);
+    fireEvent.click(await chatButton(/^A lighthouse/));
+    await screen.findByText("Lovely lighthouse.");
+    write("taller");
+    fireEvent.click(screen.getByRole("button", { name: /^Send$/ }));
+    await waitFor(() => expect(open).toHaveLength(1));
+    open[0].emit({ name: "start", seq: 3 });
+    fireEvent.click(await chatButton(/^A harbour/));
+    await screen.findByText("Lovely harbour.");
+    expect(await chatButton(/^A lighthouse.*Writing…/)).toBeTruthy(); // the first chat is being written, and says so in the list
+    write("boats");
+    fireEvent.click(screen.getByRole("button", { name: /^Send$/ }));
+    await waitFor(() => expect(open).toHaveLength(2));
+    open[1].emit({ name: "waiting", ahead: 1 });
+    expect(await chatButton(/^A harbour.*Waiting/)).toBeTruthy(); // the second waits behind it
+    saved.c1 = [...saved.c1, person(3, "taller"), reply(4, { reply: "Taller still." })];
+    open[0].emit(result(reply(4, { reply: "Taller still." }), info({ id: "c1", title: "A lighthouse" })));
+    open[0].end();
+    expect(await chatButton(/^A lighthouse.*New reply/)).toBeTruthy(); // it came while the harbour was open
+    fireEvent.click(await chatButton(/^A lighthouse/));
+    expect(await screen.findByText("Taller still.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^A lighthouse.*New reply/ })).toBeNull()); // read: the mark is gone
+  });
+});

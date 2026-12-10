@@ -285,6 +285,33 @@ test("a failed reply keeps the chat and the message and offers Retry; Stop keeps
   await expect(page.getByRole("button", { name: /Stop/ })).toHaveCount(0);
 });
 
+// DESIGN.md §58 (criteria 664 to 669): until 1.32 the composer of every chat was disabled while a reply was being written in any one, so a second chat could not be written in and never reached
+// the server's line (one reply at a time, the others wait their turn, rule 9). Here a slow reply holds the line, and a second chat is written in and sent meanwhile.
+test("two chats can be written in at once: the second waits its turn behind the first, the list says what each is doing, and both are answered", async ({ page }) => {
+  const first = unique("a slow lighthouse");
+  const second = unique("a quick harbour");
+  const item = (words: string): Locator => library(page).locator("li", { hasText: words });
+  await idea(page).fill(`${first} [[slow]]`);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator(".builder-message.working")).toContainText("Lovely", { timeout: 20_000 }); // the first reply is being written: the line is taken
+
+  await page.getByRole("button", { name: "New chat" }).click();
+  await idea(page).fill(second);
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled(); // it was disabled in every chat while the first was being written
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText(/Waiting for (another reply|\d+ other replies)…/)).toBeVisible(); // the second is in the server's line, and says so (others in the same run of tests may be in it too)
+  await expect(item(first)).toContainText("Writing…"); // and the list says what each chat is doing
+  await expect(item(second)).toContainText("Waiting");
+
+  // the second is answered once the first is done (in turn), and the first's reply, which came while the second was open, is marked until it is opened
+  await replied(page, "Lovely idea. A few questions.");
+  await expect(item(first)).toContainText("New reply");
+  await item(first).getByRole("button").first().click();
+  await replied(page, "Lovely idea. A few questions.");
+  await expect(item(first)).not.toContainText("New reply");
+  await expect(item(second)).not.toContainText("Waiting");
+});
+
 test("the model's text is shown as text, never as markup (criterion 250)", async ({ page }) => {
   await idea(page).fill(`${unique("a pier")} [[markup]]`);
   await page.getByRole("button", { name: "Send", exact: true }).click();

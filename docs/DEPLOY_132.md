@@ -23,6 +23,7 @@ Open the page. **What is new**, in the order to try it (the long version, with w
 5. **Edit → Photo lab**: recipes for edits, and **Before / after** on an edit's card.
 6. **Seeds of a batch**: ask for several images and their seeds are no longer one after the other (123, 124, 125, 126). The **first picture keeps the seed you asked for** and the others get seeds far from it and from each other (`123` ×4 is `123, 4151382141, 1432947684, 52196772`); the card says `seed 123 and 3 others`, and each picture's own seed is on its label and in the viewer. **Music versions and vector drawings follow the same rule** (the card says `seed 10 and 2 others`). Runs made before 1.32 keep their old seeds, and **Retry** and **Regenerate larger** of one still repeat it exactly. (DESIGN.md §57.)
 7. **Make a film**: the slow push-in is smooth now. The first build of 1.32 moved the pictures in whole-pixel steps, which looked like a shake; it moves them in fractions of a pixel (DESIGN.md §56.6). If a film still shakes, tell me when.
+8. **Several Prompt builder chats at once**: write in one chat and, while its reply is being written, open another chat and write in that too. The second waits its turn (*Waiting for another reply…*, with how many are ahead), and the list of chats says what each is doing. (DESIGN.md §58.)
 
 ## Settings you may want in `.env`
 

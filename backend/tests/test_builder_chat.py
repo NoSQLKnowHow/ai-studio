@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 from builder_support import Spy, builder, in_thread, live, names, new_chat, result_of, send, wait_until  # noqa: F401 (fixtures)
@@ -401,6 +402,84 @@ def test_a_second_reply_waits_for_the_first_and_says_so(builder):
     first.join(10), second.join(10)
     assert names(a[0])[-1] == "result" and names(b[0])[0] == "waiting" and names(b[0])[-1] == "result"
     assert "waiting" not in names(a[0])
+
+
+# ------------------------------------------------------------------ the line is visible (DESIGN.md section 58, criteria 664 to 667)
+def slots_of(server):
+    return server.server.server.config.app.state.builder_slots
+
+
+def timed(function):
+    """A reply read to its end in a thread of its own, with the time it ended."""
+    def run():
+        events = function()
+        return events, time.monotonic()
+    return in_thread(run)
+
+
+def test_a_reply_in_the_line_is_told_how_many_are_ahead_and_again_when_that_changes(live):
+    server = live()
+    one, two, three = server.chat(), server.chat(), server.chat()
+    slots = slots_of(server)
+    first, a = timed(lambda: server.send(one, text="a fox [[slow]]"))
+    wait_until(lambda: slots.writing == 1)
+    second, b = timed(lambda: server.send(two, text="an owl [[slow]]"))
+    wait_until(lambda: slots.waiting == 1)
+    third, c = timed(lambda: server.send(three, text="a hare"))
+    wait_until(lambda: slots.waiting == 2)
+    for thread in (first, second, third):
+        thread.join(30)
+    (a_events, a_end), (b_events, b_end), (c_events, c_end) = a[0], b[0], c[0]
+    assert "waiting" not in names(a_events)  # the first one had a free slot
+    assert b_events[0] == ("waiting", {"ahead": 1})  # the one being written
+    assert c_events[0] == ("waiting", {"ahead": 2})  # that one, and the one in front
+    assert ("waiting", {"ahead": 1}) in c_events and c_events.index(("waiting", {"ahead": 1})) < names(c_events).index("start")  # and again when the first was done: only the second is ahead
+    assert names(a_events)[-1] == names(b_events)[-1] == names(c_events)[-1] == "result"
+    assert a_end < b_end < c_end  # first come, first served
+
+
+def test_stopping_a_reply_that_waits_takes_it_out_of_the_line_at_once(live):
+    server = live()
+    one, two, three = server.chat(), server.chat(), server.chat()
+    slots = slots_of(server)
+    first, a = timed(lambda: server.send(one, text="a fox [[slow]]"))
+    wait_until(lambda: slots.writing == 1)
+    with server.stream(two, text="an owl") as events:
+        assert next(events) == ("waiting", {"ahead": 1})
+        started = time.monotonic()
+        assert server.http.post(f"/api/builder/chats/{two}/stop").status_code == 200
+        assert next(events) == ("stopped", {"message": None})
+        assert time.monotonic() - started < 1.5  # at once, and not when the first reply is over (that takes about three seconds)
+    assert slots.waiting == 0 and one in server.jobs and two not in server.jobs  # the line is empty, and the reply being written goes on
+    assert server.http.get(f"/api/builder/chats/{two}").json()["messages"] == []  # nothing of it was written down: it never began
+    after, b = timed(lambda: server.send(three, text="a hare"))
+    first.join(30), after.join(30)
+    assert names(a[0][0])[-1] == "result" and names(b[0][0])[-1] == "result"  # and the chat after it was served
+
+
+def test_closing_the_page_while_a_reply_waits_leaves_the_line(live):
+    server = live()
+    one, two = server.chat(), server.chat()
+    slots = slots_of(server)
+    first, a = timed(lambda: server.send(one, text="a fox [[slow]]"))
+    wait_until(lambda: slots.writing == 1)
+    with server.stream(two, text="an owl") as events:
+        assert next(events) == ("waiting", {"ahead": 1})
+    wait_until(lambda: slots.waiting == 0 and two not in server.jobs)  # (the connection closed: it is out of the line and out of the list of replies)
+    first.join(30)
+    assert names(a[0][0])[-1] == "result" and slots.writing == 0
+
+
+def test_as_many_replies_are_written_at_once_as_the_studio_is_set_to_allow(live):
+    server = live(builder_at_once=2)
+    one, two = server.chat(), server.chat()
+    slots = slots_of(server)
+    first, a = timed(lambda: server.send(one, text="a fox [[slow]]"))
+    second, b = timed(lambda: server.send(two, text="an owl [[slow]]"))
+    wait_until(lambda: slots.writing == 2)  # both are being written at the same time
+    first.join(30), second.join(30)
+    assert "waiting" not in names(a[0][0]) and "waiting" not in names(b[0][0])
+    assert names(a[0][0])[-1] == names(b[0][0])[-1] == "result"
 
 
 def test_the_same_chat_cannot_have_two_replies_at_once(builder):
