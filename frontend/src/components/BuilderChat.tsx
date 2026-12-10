@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { DETAILS, DETAIL_LABELS, FOR_KINDS, FOR_LABELS, WORDS, canSend, chooseMode, isAnswer, openQuestions, toggleChip, type Picks } from "../builder";
+import { DETAILS, DETAIL_LABELS, FOR_KINDS, FOR_LABELS, WORDS, canSend, chooseMode, isAnswer, openQuestions, toggleChip, waitingText, type Picks } from "../builder";
 import type { AnswerContent, Attachment, BuilderStatus, ChatInfo, ChatMessage, Detail, ForKind, Question, Wording } from "../builderTypes";
 import { useReturnFocus } from "../hooks";
 import type { BuilderState } from "../useBuilder";
@@ -147,7 +147,7 @@ function Progress({ state, onStop }: { state: BuilderState["reply"]; onStop: () 
   const [shown, setShown] = useState(false);
   return (
     <li className="builder-message model working" aria-live="polite" data-role="progress">
-      {state.phase === "waiting" && <p className="hint">{WORDS.waiting}</p>}
+      {state.phase === "waiting" && <p className="hint">{waitingText(state.ahead)}</p>}
       {state.busyImages && <p className="hint">{WORDS.busyImages}</p>}
       {state.phase === "retrying" && <p className="hint">{WORDS.retrying}</p>}
       {(state.phase === "thinking" || (state.thinking && state.phase === "writing")) && (
@@ -219,7 +219,7 @@ export function BuilderChat({ builder, status, actions, composerRef, extra, hist
   const questions = openQuestions(messages);
   const kind = chat?.for ?? blank.for;
   const detail = chat?.detail ?? blank.detail;
-  const busy = builder.replying || builder.writing;
+  const busy = builder.replying; // THIS chat has a reply waiting or being written: another chat's reply does not stop this one being written in (DESIGN.md §58)
   const first = messages.length === 0;
   const canLook = status?.vision !== false;
 

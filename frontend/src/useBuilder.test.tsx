@@ -391,3 +391,168 @@ describe("the last small things the hook does", () => {
     await act(async () => wait.resolve());
   });
 });
+
+// ------------------------------------------------------------------ several chats at once (DESIGN.md §58, criteria 664 to 669)
+// Until 1.32 the hook had ONE reply state: while a reply was being written no other chat could be written in, and a second send would have overwritten the first's state and its
+// abort controller. Now every chat has its own, so these replies are held open (a send that ends only when the test says so) and played by hand, in two chats at once.
+type Held = { chat: string; body: Record<string, unknown>; emit: (e: ReplyEvent) => void; end: () => void; signal: AbortSignal };
+
+function severalChats(extra: Record<string, unknown> = {}) {
+  const held: Held[] = [];
+  let made = 0;
+  const saved: Record<string, ReturnType<typeof person>[]> = {};
+  const api = makeApi({
+    createChat: vi.fn(async (body: { title?: string }) => info({ id: `c${++made}`, title: body.title ?? "New chat" })),
+    getChat: vi.fn(async (id: string) => ({ chat: info({ id }), messages: saved[id] ?? [], draft: null, pending: [], preferences: 0 })),
+    send: vi.fn((chat: string, body: Record<string, unknown>, emit: (e: ReplyEvent) => void, signal: AbortSignal) => new Promise<void>((end) => { held.push({ chat, body, emit, end, signal }); })),
+    ...extra,
+  });
+  return { api, held, saved };
+}
+
+describe("several chats at once", () => {
+  it("each chat has its own reply on its way, at the same time, and none is stopped by starting another", async () => {
+    const { api, held } = severalChats();
+    const { result: hook } = renderHook(() => useBuilder(api));
+    act(() => { void hook.current.send({ text: "a fox" }); });
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => hook.current.startNew());
+    act(() => { void hook.current.send({ text: "an owl" }); });
+    await waitFor(() => expect(held).toHaveLength(2));
+    expect(held.map((h) => h.chat)).toEqual(["c1", "c2"]); // two chats, two connections
+    expect(held.every((h) => !h.signal.aborted)).toBe(true); // the first was not cut off by the second
+    expect(hook.current.writing).toBe(true);
+    expect(Object.keys(hook.current.activity).sort()).toEqual(["c1", "c2"]);
+    expect(hook.current.chat?.id).toBe("c2"); // the one that is open is the second
+    expect(hook.current.replying).toBe(true); // and its own reply is on its way
+  });
+
+  it("the open chat shows its own reply, whatever the others are doing", async () => {
+    const { api, held } = severalChats();
+    const { result: hook } = renderHook(() => useBuilder(api));
+    act(() => { void hook.current.send({ text: "a fox" }); });
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => hook.current.startNew());
+    act(() => { void hook.current.send({ text: "an owl" }); });
+    await waitFor(() => expect(held).toHaveLength(2));
+    act(() => held[0].emit({ name: "start", seq: 1 }));
+    act(() => held[0].emit({ name: "delta", text: "Lovely fox.", thought: false }));
+    act(() => held[1].emit({ name: "waiting", ahead: 2 }));
+    expect(hook.current.reply).toMatchObject({ phase: "waiting", ahead: 2 }); // chat 2 is open, and it waits behind two
+    expect(hook.current.activity.c1).toMatchObject({ phase: "writing", text: "Lovely fox." }); // chat 1, in the list, is being written
+    await act(async () => hook.current.open("c1"));
+    expect(hook.current.reply).toMatchObject({ phase: "writing", text: "Lovely fox." }); // open it, and its reply is what is shown
+    expect(hook.current.activity.c2).toMatchObject({ phase: "waiting", ahead: 2 });
+  });
+
+  it("a reply that comes while another chat is open is marked in the list, and read from the server when its chat is opened", async () => {
+    const { api, held, saved } = severalChats();
+    const { result: hook } = renderHook(() => useBuilder(api));
+    act(() => { void hook.current.send({ text: "a fox" }); });
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => hook.current.startNew());
+    act(() => { void hook.current.send({ text: "an owl" }); });
+    await waitFor(() => expect(held).toHaveLength(2));
+    saved.c1 = [person(1, "a fox"), reply(2, { reply: "A fox it is." })]; // (the server has written it down)
+    act(() => { held[0].emit({ name: "start", seq: 1 }); held[0].emit(result(reply(2, { reply: "A fox it is." }), info({ id: "c1" }))); held[0].end(); });
+    await waitFor(() => expect(hook.current.activity.c1).toBeUndefined()); // it is over
+    expect(hook.current.unseen.has("c1")).toBe(true); // and the chat is marked
+    expect(hook.current.messages.map((m) => m.text)).toEqual(["an owl"]); // while the open chat is the second, and shows only its own words
+    expect(hook.current.activity.c2).toBeDefined(); // whose reply goes on
+    await act(async () => hook.current.open("c1"));
+    expect(hook.current.messages.map((m) => m.text)).toEqual(["a fox", "A fox it is."]);
+    expect(hook.current.unseen.has("c1")).toBe(false); // read: the mark is gone
+  });
+
+  it("a reply that fails in a chat that is not open is told, in words, when the chat is opened", async () => {
+    const { api, held, saved } = severalChats();
+    const { result: hook } = renderHook(() => useBuilder(api));
+    act(() => { void hook.current.send({ text: "a fox" }); });
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => hook.current.startNew());
+    saved.c1 = [person(1, "a fox")]; // the message was written down; no reply was
+    act(() => { held[0].emit({ name: "start", seq: 1 }); held[0].emit({ name: "error", code: "ollama_unreachable", message: "Ollama could not be reached.", hint: "Is it running?", status: 502 }); held[0].end(); });
+    await waitFor(() => expect(hook.current.activity.c1).toBeUndefined());
+    expect(hook.current.problem).toBeNull(); // not shown on the chat that is open: it is not that chat's
+    expect(hook.current.unseen.has("c1")).toBe(true);
+    await act(async () => hook.current.open("c1"));
+    expect(hook.current.problem).toMatchObject({ message: "Ollama could not be reached.", hint: "Is it running?", code: "ollama_unreachable" });
+    expect(hook.current.messages.at(-1)?.role).toBe("user"); // so that Retry is offered, as for any failed reply
+  });
+
+  it("opening a chat whose reply still waits its turn shows what was asked, which the server has not written down yet", async () => {
+    const { api, held } = severalChats(); // the server has nothing of chat 1: its reply has not begun
+    const { result: hook } = renderHook(() => useBuilder(api));
+    act(() => { void hook.current.send({ text: "a fox" }); });
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => held[0].emit({ name: "waiting", ahead: 1 }));
+    act(() => hook.current.startNew());
+    await act(async () => hook.current.open("c1"));
+    expect(hook.current.messages.map((m) => [m.role, m.text])).toEqual([["user", "a fox"]]);
+    expect(hook.current.reply).toMatchObject({ phase: "waiting", ahead: 1 });
+  });
+
+  it("does not show the person's words twice once the server has written them down", async () => {
+    const { api, held, saved } = severalChats();
+    const { result: hook } = renderHook(() => useBuilder(api));
+    act(() => { void hook.current.send({ text: "a fox" }); });
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => held[0].emit({ name: "start", seq: 1 }));
+    saved.c1 = [person(1, "a fox")];
+    act(() => hook.current.startNew());
+    await act(async () => hook.current.open("c1"));
+    expect(hook.current.messages.map((m) => m.text)).toEqual(["a fox"]);
+  });
+
+  it("does not send a second message in a chat that has a reply on its way (the server allows one in a chat)", async () => {
+    const { api, held } = severalChats();
+    const { result: hook } = renderHook(() => useBuilder(api));
+    act(() => { void hook.current.send({ text: "a fox" }); });
+    await waitFor(() => expect(held).toHaveLength(1));
+    await act(async () => { await hook.current.send({ text: "and an owl" }); });
+    expect(api.send).toHaveBeenCalledTimes(1);
+    expect(hook.current.messages.map((m) => m.text)).toEqual(["a fox"]); // and does not put words on the screen that were not sent
+  });
+
+  it("Stop stops the reply of the chat that is open and no other", async () => {
+    const { api, held } = severalChats();
+    const { result: hook } = renderHook(() => useBuilder(api));
+    act(() => { void hook.current.send({ text: "a fox" }); });
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => hook.current.startNew());
+    act(() => { void hook.current.send({ text: "an owl" }); });
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => hook.current.stop());
+    expect(api.stopReply).toHaveBeenCalledTimes(1);
+    expect(api.stopReply).toHaveBeenCalledWith("c2");
+  });
+
+  it("closing the page stops every reply that is on its way", async () => {
+    const { api, held } = severalChats();
+    const { result: hook, unmount } = renderHook(() => useBuilder(api));
+    act(() => { void hook.current.send({ text: "a fox" }); });
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => hook.current.startNew());
+    act(() => { void hook.current.send({ text: "an owl" }); });
+    await waitFor(() => expect(held).toHaveLength(2));
+    unmount();
+    expect(held.map((h) => h.signal.aborted)).toEqual([true, true]);
+  });
+
+  it("a chat that is written in again after its reply has nothing left over from the one before", async () => {
+    const { api, held, saved } = severalChats();
+    const { result: hook } = renderHook(() => useBuilder(api));
+    act(() => { void hook.current.send({ text: "a fox" }); });
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => hook.current.startNew());
+    saved.c1 = [person(1, "a fox")];
+    act(() => { held[0].emit({ name: "error", code: "ollama_timeout", message: "Ollama took too long.", hint: null, status: 504 }); held[0].end(); });
+    await waitFor(() => expect(hook.current.activity.c1).toBeUndefined());
+    expect(hook.current.unseen.has("c1")).toBe(true);
+    await act(async () => hook.current.open("c1"));
+    act(() => { void hook.current.send({ text: "again" }); });
+    await waitFor(() => expect(held).toHaveLength(2));
+    expect(hook.current.problem).toBeNull();
+    expect(hook.current.unseen.has("c1")).toBe(false);
+  });
+});

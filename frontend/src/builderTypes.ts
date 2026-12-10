@@ -255,7 +255,7 @@ export interface MessageBody {
 
 /** The server-sent events of a reply, as the page gets them. */
 export type ReplyEvent =
-  | { name: "waiting" }
+  | { name: "waiting"; ahead?: number } // another reply is being written; `ahead`: how many replies must be done before this one (absent from a server before 1.32's line: one)
   | { name: "busy"; images: boolean }
   | { name: "start"; seq: number }
   | { name: "context"; preferences: number; examples: { id: string; title: string }[]; dropped: number }

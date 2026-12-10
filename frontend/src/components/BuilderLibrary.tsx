@@ -1,10 +1,11 @@
-import { FOR_LABELS, chatTitle } from "../builder";
+import { FOR_LABELS, activityText, chatTitle, type ReplyState } from "../builder";
 import type { ChatListItem, PromptCard } from "../builderTypes";
 import type { Project } from "../types";
 import type { Library, ListView, Show } from "../useLibrary";
 
 /** The list at the left (DESIGN.md §37.2): three views, Chats, Prompts and Preferences. Chats and prompts can be looked at as they are or as they are in the bin (criteria 245, 246);
  *  prompts can be searched (words in the title, the text and the tags), filtered by tag, star and project (each with its count here) and sorted. */
+const NONE: ReadonlySet<string> = new Set();
 const VIEWS: { id: ListView; label: string }[] = [{ id: "chats", label: "Chats" }, { id: "prompts", label: "Prompts" }, { id: "preferences", label: "Preferences" }];
 
 export function ViewSwitch({ view, onView }: { view: ListView; onView: (v: ListView) => void }) {
@@ -23,8 +24,8 @@ function ShowSwitch({ show, labels, onShow }: { show: string; labels: { id: stri
   );
 }
 
-function ChatsList({ lib, current, onOpen, onNew, onDelete, onRestore, onForever, onEmptyBin }: {
-  lib: Library; current: string | null; onOpen: (id: string) => void; onNew: () => void; onDelete: (c: ChatListItem) => void;
+function ChatsList({ lib, current, activity, unseen, onOpen, onNew, onDelete, onRestore, onForever, onEmptyBin }: {
+  lib: Library; current: string | null; activity: Record<string, ReplyState>; unseen: ReadonlySet<string>; onOpen: (id: string) => void; onNew: () => void; onDelete: (c: ChatListItem) => void;
   onRestore: (c: ChatListItem) => void; onForever: (c: ChatListItem) => void; onEmptyBin: () => void;
 }) {
   const deleted = lib.chatShow === "deleted";
@@ -36,10 +37,12 @@ function ChatsList({ lib, current, onOpen, onNew, onDelete, onRestore, onForever
       {deleted && <button type="button" className="button small" onClick={onEmptyBin} disabled={!lib.counts || lib.counts.chats.deleted + lib.counts.prompts.deleted === 0}>Empty bin</button>}
       {lib.chats.length === 0 && <p className="hint">{deleted ? "Nothing in Deleted." : "No chats yet. A chat is saved from its first message."}</p>}
       <ul>
-        {lib.chats.map((c) => (
+        {lib.chats.map((c) => {
+          const doing = deleted ? null : activityText(activity[c.id], unseen.has(c.id) && c.id !== current); // (a reply on its way, or one that came while another chat was open: DESIGN.md §58)
+          return (
           <li key={c.id} className={c.id === current ? "current" : undefined}>
             <button type="button" className="builder-list-open" aria-current={c.id === current || undefined} onClick={() => onOpen(c.id)}>
-              <strong>{chatTitle(c.title)}</strong>
+              <strong>{chatTitle(c.title)}{doing && <span className="badge builder-activity" data-activity={doing}> {doing}</span>}</strong>
               <span className="hint">{FOR_LABELS[c.for]}{c.last_text ? ` · ${c.last_text}` : ""}</span>
             </button>
             {deleted ? (
@@ -51,7 +54,8 @@ function ChatsList({ lib, current, onOpen, onNew, onDelete, onRestore, onForever
               <button type="button" className="icon-button" aria-label={`Delete “${chatTitle(c.title)}”`} onClick={() => onDelete(c)}>✕</button>
             )}
           </li>
-        ))}
+          );
+        })}
       </ul>
     </>
   );
@@ -113,8 +117,10 @@ function PromptsList({ lib, projects, current, onOpen, onStar }: { lib: Library;
   );
 }
 
-export function BuilderLibrary({ lib, view, onView, projects, currentChat, currentPrompt, onOpenChat, onNewChat, onDeleteChat, onRestoreChat, onForeverChat, onEmptyBin, onOpenPrompt, onStar }: {
+export function BuilderLibrary({ lib, view, onView, projects, currentChat, currentPrompt, activity = {}, unseen = NONE, onOpenChat, onNewChat, onDeleteChat, onRestoreChat, onForeverChat, onEmptyBin, onOpenPrompt, onStar }: {
   lib: Library; view: ListView; onView: (v: ListView) => void; projects: Project[]; currentChat: string | null; currentPrompt: string | null;
+  activity?: Record<string, ReplyState>; // the replies on their way, by chat (DESIGN.md §58)
+  unseen?: ReadonlySet<string>; // chats whose reply came while another chat was open
   onOpenChat: (id: string) => void; onNewChat: () => void; onDeleteChat: (c: ChatListItem) => void; onRestoreChat: (c: ChatListItem) => void; onForeverChat: (c: ChatListItem) => void;
   onEmptyBin: () => void; onOpenPrompt: (id: string) => void; onStar: (card: PromptCard) => void;
 }) {
@@ -122,7 +128,7 @@ export function BuilderLibrary({ lib, view, onView, projects, currentChat, curre
   return (
     <nav className="builder-list" aria-label="Library">
       <ViewSwitch view={view} onView={onView} />
-      {view === "chats" && <ChatsList lib={lib} current={currentChat} onOpen={onOpenChat} onNew={onNewChat} onDelete={onDeleteChat} onRestore={onRestoreChat} onForever={onForeverChat} onEmptyBin={onEmptyBin} />}
+      {view === "chats" && <ChatsList lib={lib} current={currentChat} activity={activity} unseen={unseen} onOpen={onOpenChat} onNew={onNewChat} onDelete={onDeleteChat} onRestore={onRestoreChat} onForever={onForeverChat} onEmptyBin={onEmptyBin} />}
       {view === "prompts" && <PromptsList lib={lib} projects={projects} current={currentPrompt} onOpen={onOpenPrompt} onStar={onStar} />}
       {view === "preferences" && (
         <p className="hint">

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  IDLE_REPLY, answersFor, canSend, changedIn, chatTitle, chipLine, chooseMode, describeSettings, isAnswer, lengthMeter, newestDraft, nextReplyState, openQuestions, overlayOptions, previousDraft,
+  IDLE_REPLY, activityText, answersFor, canSend, changedIn, chatTitle, chipLine, chooseMode, describeSettings, isAnswer, lengthMeter, newestDraft, nextReplyState, openQuestions, overlayOptions, previousDraft, waitingText,
   promptRun, quickTryProblem, refLine, replying, settingChips, toggleChip, usedText, wordDiff, type Picks,
 } from "./builder";
 import { builderApi } from "./builderApi";
@@ -423,9 +423,53 @@ describe("the words that changed, in general (criterion 226)", () => {
   });
 });
 
+// DESIGN.md §58 (criteria 665 and 666): a reply that waits its turn says how many replies are ahead of it, and the list of chats says what each chat's reply is doing.
+describe("a reply that waits its turn", () => {
+  it("knows how many replies are ahead of it, and is not waiting any more once it starts", () => {
+    let s = nextReplyState(IDLE_REPLY, { name: "waiting", ahead: 3 });
+    expect([s.phase, s.ahead]).toEqual(["waiting", 3]);
+    s = nextReplyState(s, { name: "waiting", ahead: 2 }); // and is told again when that changes
+    expect(s.ahead).toBe(2);
+    s = nextReplyState(s, { name: "start", seq: 4 });
+    expect([s.phase, s.ahead]).toEqual(["working", 0]);
+  });
+
+  it("counts one ahead when the server does not say how many (a plain `waiting`), and never fewer", () => {
+    expect(nextReplyState(IDLE_REPLY, { name: "waiting" }).ahead).toBe(1);
+    expect(nextReplyState(IDLE_REPLY, { name: "waiting", ahead: 0 }).ahead).toBe(1);
+  });
+
+  it("says it in words: another reply, or how many", () => {
+    expect(waitingText(1)).toBe("Waiting for another reply…");
+    expect(waitingText(0)).toBe("Waiting for another reply…");
+    expect(waitingText(2)).toBe("Waiting for 2 other replies…");
+    expect(waitingText(5)).toBe("Waiting for 5 other replies…");
+  });
+});
+
+describe("what the list of chats says of a chat", () => {
+  const waiting = (ahead: number) => ({ ...IDLE_REPLY, phase: "waiting" as const, ahead });
+  it("says Waiting, with how many are ahead when more than one, and Writing once it is being written", () => {
+    expect(activityText(waiting(1), false)).toBe("Waiting");
+    expect(activityText(waiting(3), false)).toBe("Waiting · 3 ahead");
+    for (const phase of ["working", "thinking", "writing", "retrying"] as const) expect(activityText({ ...IDLE_REPLY, phase }, false)).toBe("Writing…");
+  });
+
+  it("says New reply for a chat whose reply came while another was open, and nothing for a chat with nothing going on", () => {
+    expect(activityText(undefined, true)).toBe("New reply");
+    expect(activityText(IDLE_REPLY, true)).toBe("New reply");
+    expect(activityText(undefined, false)).toBeNull();
+    expect(activityText(IDLE_REPLY, false)).toBeNull();
+  });
+
+  it("says what is going on rather than that a reply is new, for a chat that is being written in again", () => {
+    expect(activityText({ ...IDLE_REPLY, phase: "writing" }, true)).toBe("Writing…");
+  });
+});
+
 describe("the state of a chat with no reply being written", () => {
   it("is idle, with no image being made, nothing thought and nothing written", () => {
-    expect(IDLE_REPLY).toEqual({ phase: "idle", busyImages: false, thinking: "", seconds: 0, text: "", context: null });
+    expect(IDLE_REPLY).toEqual({ phase: "idle", busyImages: false, thinking: "", seconds: 0, ahead: 0, text: "", context: null });
     expect(replying(IDLE_REPLY)).toBe(false);
   });
 });

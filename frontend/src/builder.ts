@@ -15,6 +15,8 @@ export const WORDS = {
   notSetUp: "The Prompt builder needs an Ollama server. Set STUDIO_OLLAMA_URL in .env (it uses qwen4 unless STUDIO_OLLAMA_MODEL names another), then run `docker compose up -d`.",
   nothingChanged: "Nothing changed.",
   waiting: "Waiting for another reply…",
+  writing: "Writing…",
+  newReply: "New reply",
   busyImages: "An image is being made, so replies may be slower.",
   retrying: "Asking again…",
   thinking: "Thinking…",
@@ -30,21 +32,22 @@ export interface ReplyState {
   busyImages: boolean; // an image is being made, so this may be slower
   thinking: string; // the reasoning so far: shown, never kept
   seconds: number; // since the reply began
+  ahead: number; // while it waits: how many replies must be done before this one (DESIGN.md §58)
   text: string; // the reply's own words so far
   context: { preferences: number; examples: { id: string; title: string }[]; dropped: number } | null;
 }
 
-export const IDLE_REPLY: ReplyState = { phase: "idle", busyImages: false, thinking: "", seconds: 0, text: "", context: null };
+export const IDLE_REPLY: ReplyState = { phase: "idle", busyImages: false, thinking: "", seconds: 0, ahead: 0, text: "", context: null };
 
 /** What a reply's events do to what the page shows while it is written. `result`, `stopped` and `error` end it: the caller replaces this with `IDLE_REPLY`. */
 export function nextReplyState(state: ReplyState, event: ReplyEvent): ReplyState {
   switch (event.name) {
     case "waiting":
-      return { ...state, phase: "waiting" };
+      return { ...state, phase: "waiting", ahead: Math.max(1, event.ahead ?? 1) };
     case "busy":
       return { ...state, busyImages: event.images };
     case "start":
-      return { ...state, phase: "working" };
+      return { ...state, phase: "working", ahead: 0 };
     case "context":
       return { ...state, context: { preferences: event.preferences, examples: event.examples, dropped: event.dropped } };
     case "thinking":
@@ -59,6 +62,15 @@ export function nextReplyState(state: ReplyState, event: ReplyEvent): ReplyState
 }
 
 export const replying = (state: ReplyState): boolean => state.phase !== "idle";
+
+/** What a reply that waits its turn says: one reply ahead is "another reply", more are counted (DESIGN.md §58). */
+export const waitingText = (ahead: number): string => (ahead > 1 ? `Waiting for ${ahead} other replies…` : WORDS.waiting);
+
+/** What the list of chats says beside a chat that has a reply waiting or being written, or whose reply came while another chat was open (DESIGN.md §58); null for a chat with nothing to say. */
+export function activityText(reply: ReplyState | undefined, unseen: boolean): string | null {
+  if (reply && reply.phase !== "idle") return reply.phase === "waiting" ? (reply.ahead > 1 ? `Waiting · ${reply.ahead} ahead` : "Waiting") : WORDS.writing;
+  return unseen ? WORDS.newReply : null;
+}
 
 // ------------------------------------------------------------------ answering the questions (criterion 224, 225)
 export type PickMode = "chips" | "surprise" | "skip";

@@ -29,6 +29,7 @@ from .builder.library import Library
 from .builder.prompt_routes import add_prompt_routes as add_builder_prompt_routes
 from .builder.routes import add_routes as add_builder_routes
 from .builder.service import BuilderService
+from .builder.slots import ReplySlots
 from .builder.store import BuilderStore
 from .speech import speech_limits
 from .speech.routes import add_routes as add_speech_routes
@@ -253,7 +254,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         app.state.builder_store = BuilderStore(db)  # its prompts, versions and chats (§37.4)
         app.state.builder_library = Library(app.state.builder_store)
         app.state.builder_engine = BuilderEngine(settings, app.state.builder, app.state.builder_store, storage)
-        app.state.builder_slots = asyncio.Semaphore(settings.builder_at_once)  # one reply is written at a time (§37.3 rule 9)
+        app.state.builder_slots = ReplySlots(settings.builder_at_once)  # one reply is written at a time, the others wait in a line that can be seen (§37.3 rule 9, §58)
         app.state.builder_jobs = {}  # chat id -> the reply being written in it
         if app.state.builder_store.ensure_search_in_step():
             log.info("the prompts' word index was not in step with the prompts and has been rebuilt")
@@ -633,9 +634,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         tags = db.tags_for_runs([run_id])[run_id]
         notes = db.notes_for_runs([run_id]).get(run_id, "")
         known = [entry["tag"] for entry in db.tag_counts(tagsuggest.KNOWN_SENT)]
-        slots: asyncio.Semaphore = request.app.state.builder_slots  # one reply at a time: Ollama has one GPU to share (DESIGN.md §37.3 rule 9)
+        slots: ReplySlots = request.app.state.builder_slots  # one reply at a time: Ollama has one GPU to share (DESIGN.md §37.3 rule 9)
         try:
-            async with slots:
+            async with slots.hold():
                 found = await asyncio.to_thread(tagsuggest.suggest, request.app.state.builder, row, tags, notes, known, settings.tag_suggestions)
         except OllamaError as exc:
             content = {"detail": exc.message, "code": exc.kind}

@@ -342,7 +342,7 @@ export function BuilderPanel({ hidden, caps, projects, push, onWorking, integrat
 
   const library = (
     <BuilderLibrary lib={lib} view={listView} onView={(v) => { setListView(v); if (v !== "prompts") lib.closePrompt(); }} projects={projects} currentChat={chat?.id ?? null} currentPrompt={lib.detail?.id ?? null}
-      onOpenChat={openChat} onNewChat={newChat} onDeleteChat={binChat} onRestoreChat={(c) => void restoreChat(c)} onForeverChat={foreverChat} onEmptyBin={emptyBin} onOpenPrompt={openPrompt} onStar={(c) => void star(c)} />
+      activity={builder.activity} unseen={builder.unseen} onOpenChat={openChat} onNewChat={newChat} onDeleteChat={binChat} onRestoreChat={(c) => void restoreChat(c)} onForeverChat={foreverChat} onEmptyBin={emptyBin} onOpenPrompt={openPrompt} onStar={(c) => void star(c)} />
   );
 
   return (
