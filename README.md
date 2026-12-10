@@ -1,19 +1,22 @@
 # AI Studio
 
-Make images, music, vector drawings and spoken readings on an NVIDIA DGX Spark, with prompts you can
+Make images, music, vector drawings, spoken readings and short video clips on an NVIDIA DGX Spark, with prompts you can
 write with a local LLM: a web page on your LAN with a tab for each, an Options drawer that remembers your
-settings, and a history of every run so you can reuse and tweak prompts.
+settings, and a history of every run so you can reuse and tweak prompts. A **Director** tab can also find the best
+picture of an idea (a vision model in Ollama judges them) and turn an idea into a short film.
 
 > **The name.** The app is called **AI Studio** (it was "AI Image Studio" while it only made images). Its
-> technical names are unchanged, so nothing you have set up breaks: the repository, the Docker image
+> technical names are unchanged, so nothing you have set up breaks: the Docker image
 > (`ai-image-studio:local`), the container, the backup files (`ai-image-studio-backup-*.tar`) and the
-> `ai-image-studio` note written inside the files it makes.
+> `ai-image-studio` note written inside the files it makes. **The repository** is now
+> `NoSQLKnowHow/ai-studio` on GitHub; the old address `ai-image-studio` forwards to it, so an existing clone keeps
+> working. The commands below clone into a folder still called `ai-image-studio`, so every path in these notes stays right.
 
 ## Status
 
 | Part | State |
 |---|---|
-| Web studio: backend, real model, web page, container (milestones M1–M4, M7) | **Built and running on the Spark** (you built the image there and generated images, 2026-10-02). The automated tests (backend, front-end and in-browser) run against a fake test pipeline, because my sandbox has no GPU or Docker. [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) is the checklist for the real-hardware checks: sections 1–13 for that first build, then one section per release (14 to 19). |
+| Web studio: backend, real model, web page, container (milestones M1–M4, M7) | **Built and running on the Spark** (you built the image there and generated images, 2026-10-02). The automated tests (backend, front-end and in-browser) run against a fake test pipeline, because my sandbox has no GPU or Docker. [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) is the checklist for the real-hardware checks: sections 1–13 for that first build, then one section per release (14 to 44). |
 | Version 1.1: run housekeeping (built, tested with the fake pipeline; **its Spark checks not yet reported**) | **Cancel** a queued or running job (finished images are kept), **Keep** a run so it never expires, and **auto-expiry** of runs older than `STUDIO_RETENTION_DAYS` (default 30) with a warning in a card's last week. [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 14 is the checklist. |
 | Version 1.2: editing with several images, **the server side** (built and tested with the fake pipeline; **the real GPU path has not been run**) | Upload several images, run one edit over them with a prompt that can say "image 1", "image 2"; a "result follows image N" choice, a 1K/2K choice, Transparent in Edit. The page for it arrived in 1.6 (next row); [`scripts/edit_via_api.sh`](scripts/edit_via_api.sh) drives the same API from a terminal, and [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 15 is that checklist. Specified in [`docs/DESIGN.md`](docs/DESIGN.md) §21. |
 | Version 1.3: quick size, drafts and thumbnails (built, tested with the fake pipeline; **not yet run on the Spark**) | A **scale picker** (100 / 75 / 50 / 25%) on the prompt bar makes the image smaller without opening Options; a **Draft** button makes a small, quick try of your prompt that jumps ahead of waiting full-size runs; every image has a **Thumbnail** you can download. Specified in [`docs/DESIGN.md`](docs/DESIGN.md) §22; [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 16 is the checklist. |
@@ -44,7 +47,8 @@ settings, and a history of every run so you can reuse and tweak prompts.
 | Version 1.29: **local edits** (built on the branch `queue-and-masks`; tried in unit tests, the server's tests with the fake pipeline, nine tests in a real browser and 57 one-line breakages of its rules, all caught; **not yet seen on your Spark**; [`docs/DESIGN.md`](docs/DESIGN.md) §48, [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 41): in Edit, press the **region button** on a picture and **paint the part that should change** (brush, circle, rectangle, eraser, Undo, and a Hard, Soft or Very soft edge); say what it should become and press Generate. The model is shown the picture with the part outlined in red, and **the studio puts its answer back over your original through the mask**, so **everywhere except the marked part and its edge the saved picture is your original, byte for byte, whatever the model did**; whether the model makes something good *inside* the part is what the Spark has to say. Reuse brings the region back, and your original is never changed. One new setting, `STUDIO_LOCAL_EDIT_HINT` (the sentence that tells the model what the red line means); no schema change. |
 | Version 1.30: **big TIFFs, and the Prompt builder's model** (built on the branch `big-tiff-and-qwen4`; tried in unit tests, the server's tests with the fake pipeline and hand-made 16-bit TIFFs, two tests in a real browser that compare the TIFF that comes back by number with the one that went up, and 60 + 10 one-line breakages of its rules, all caught; **not yet seen on your Spark**; [`docs/DESIGN.md`](docs/DESIGN.md) §49 and §50, [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 42): **Edit takes a TIFF from your camera** (a hundred megapixels, 16 bits) **and keeps it exactly as it came**: mark the part to change, and the studio shows the model a window of the file at its own detail and puts the answer back **into a copy of the file, changing only that part's pixel bytes**. You get a **TIFF** that is your file with only the marked part and its edge different, **with the same colour profile, bit depth and tags** (nothing is converted), and you download it. A file it cannot edit in place (compressed, BigTIFF, rotated by a tag) is refused in words saying what to do. The Prompt builder's model is `qwen4` by default (a `STUDIO_OLLAMA_MODEL` line in your `.env` overrides it; a name with no tag finds the one tag Ollama has of it); a name Ollama does not have is answered with the names it does have, and a model that cannot think is no longer asked to. Two new settings, `STUDIO_MAX_MASTER_MB` and `STUDIO_MAX_MASTER_MP`; no schema change. |
 | Version 1.31: **three music models on the Music tab** (built on the branch `music-models-1.31`; tried in unit tests, the server's tests with the fake pipeline, the two new pipelines' calls against a stand-in for `diffusers`, eight tests in a real browser beside the 23 that were there, and 57 one-line breakages of its rules, all caught; **Stable Audio 3.0 needs a one-time conversion of its files (§51.12: your first real try found that Stability's repository cannot be loaded by name; a script and a plain-words message now cover it, and the conversion itself is untried)**; **a long Stable Audio track turned to noise after about three minutes: your try found it, a fix is in (§51.13) and has not been heard**; **no model has been heard on your Spark**; [`docs/DESIGN.md`](docs/DESIGN.md) §51, [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 43): the Music tab has a **model choice**: **MiniMax-Music3** (as before), **Stable Audio 3.0** (instrumental only, exactly the length you ask for, up to 6:20; its files are gated on Hugging Face) and **ACE-Step 1.5** (exactly the length you ask for, up to 10 minutes). Each has its own boxes and limits and its description in the style its card uses; **Try on every model** makes one track on each model that can run, from the same words, length and seed, so you can listen to them side by side. (A MiniMax track is often shorter than the length set because the model decides when the piece is over; the other two make the length asked for.) New settings `STUDIO_MUSIC_DEFAULT`, `STUDIO_MUSIC_MODEL_STABLE_AUDIO`, `STUDIO_MUSIC_MODEL_ACE_STEP` and `STUDIO_MUSIC_ACE_INSTRUMENTAL`; no schema change. |
-| Version 1.32: **a second image model, and four creative features** (built on the branch `image-models-1.32`; tried in unit tests, the server's tests with the fake pipeline and a real ffmpeg, and a real browser; **no picture from Z-Image or ERNIE-Image, no judgement by a vision model and no film with real pictures has been seen on your Spark**; [`docs/DESIGN.md`](docs/DESIGN.md) §52 to §56, [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 44): **Z-Image and ERNIE-Image** (both Apache-2.0) beside Qwen-Image 2.1, which stays the default, with **Try every model** (the same words and seed on each, to compare with your own eyes); **a model is a manifest file** you drop in `data/image-models` and `scripts/check_image_model.py` writes and checks it (no model that you may use in the United States and that fits the Spark renders natively above 2048 px, §52.1: higher resolution stays Make 4K, Enlarge and the TIFF work). **Looks** (a saved style and character whose words are added to a prompt), the **Creative director** (say what you want: several directions, a picture of each, a vision model judges them, the best go round again, you get the best few) and **Story to screen** (an idea becomes scenes, one picture each in one look, and an MP4 with a slow move and cross-fades, with a track you made under it). New settings `STUDIO_IMAGE_MODELS_DIR` and `STUDIO_IMAGE_LIBS`; no schema change. The pictures of a run, the versions of a track and the drawings of a vector run now have **seeds far from each other** (the first is the seed you asked for), where they were one after the other. |
+| Version 1.32: **a second image model, and four creative features** (built on the branch `image-models-1.32`; tried in unit tests, the server's tests with the fake pipeline and a real ffmpeg, and a real browser; **no picture from Z-Image or ERNIE-Image, no judgement by a vision model and no film with real pictures has been seen on your Spark**; [`docs/DESIGN.md`](docs/DESIGN.md) §52 to §57, [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 44): **Z-Image and ERNIE-Image** (both Apache-2.0) beside Qwen-Image 2.1, which stays the default, with **Try every model** (the same words and seed on each, to compare with your own eyes); **a model is a manifest file** you drop in `data/image-models` and `scripts/check_image_model.py` writes and checks it (no model that you may use in the United States and that fits the Spark renders natively above 2048 px, §52.1: higher resolution stays Make 4K, Enlarge and the TIFF work). **Looks** (a saved style and character whose words are added to a prompt), the **Creative director** (say what you want: several directions, a picture of each, a vision model judges them, the best go round again, you get the best few) **Story to screen** (an idea becomes scenes, one picture each in one look, and an MP4 with a slow, smooth move and cross-fades, with a track you made under it; **the first build's move shook by a pixel or so, which you found by watching a film, and it is now measured and fixed**, §56.6) and the **Photo lab** (ten ready-made recipes for edits, such as removing dust and sensor spots or warmer light, each saying whether it is for a marked part or the whole picture, and **Before / after** on a finished edit). New settings `STUDIO_IMAGE_MODELS_DIR` and `STUDIO_IMAGE_LIBS`; no schema change. The pictures of a run, the versions of a track and the drawings of a vector run now have **seeds far from each other** (the first is the seed you asked for), where they were one after the other (§57: runs made before keep their old seeds, and Retry repeats them exactly). |
+| Prompt builder: **several chats at once** (a follow-up to 1.32, built on the branch `builder-concurrent-chats`; tried in unit tests, the server's tests with a scripted model and a real browser; **not yet run against your Ollama**; [`docs/DESIGN.md`](docs/DESIGN.md) §58, [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 30 check m): you can **write in as many chats as you like while replies are being written**. Replies are still written one at a time (`STUDIO_BUILDER_AT_ONCE`), in the order they were sent, but now they wait in a line you can see: a waiting chat says **how many replies are ahead of it**, the list of chats says *Writing…*, *Waiting* or *New reply* beside each, and **Stop** takes a waiting reply out of the line at once. Before, the page allowed one reply for the whole tab and disabled every chat while it was written. A chat still has one reply at a time. No new setting, no schema change. |
 | Still to come | **What the laser test sheet shows** in xTool Creative Space and in LightBurn ([`docs/laser_test_sheet.svg`](docs/laser_test_sheet.svg): open it and tell me what you see, `docs/DESIGN.md` §31.9), which decides whether Vector writes shapes filled or as outlines; **Vector's Engine B** (a native SVG model, only if a probe on the Spark shows it is better); the Spark test for edits (M5c), local edits (M5d), **Qwen redrawing** of an enlarged picture (an experiment first: `docs/DESIGN.md` §28.5), and the Spark smoke test together (M8). |
 | `scripts/qwen_image.py`: command-line tool for text-to-image, image editing, transparent (RGBA) output | Written and exercised with mocks only. **Not yet run on a real GPU.** |
 
@@ -57,7 +61,7 @@ Spark, as your normal user: not with `sudo`, and not as root.
 **The short version**, once the checks under "Before you start" pass:
 
 ```bash
-git clone https://github.com/NoSQLKnowHow/ai-image-studio.git && cd ai-image-studio
+git clone https://github.com/NoSQLKnowHow/ai-studio.git ai-image-studio && cd ai-image-studio
 cp .env.example .env
 sed -i "s/^STUDIO_UID=.*/STUDIO_UID=$(id -u)/; s/^STUDIO_GID=.*/STUDIO_GID=$(id -g)/" .env
 mkdir -p data
@@ -75,12 +79,12 @@ explains each step and what to do when one fails.
 | Docker can see the GPU | `docker run --rm --runtime=nvidia --gpus=all nvcr.io/nvidia/cuda:13.0.1-base-ubuntu24.04 nvidia-smi` prints a table naming the **GB10**. Its memory columns may say "Not Supported"; that is normal on the Spark |
 | Internet access during the build | The build downloads from `nvcr.io` (NVIDIA), Docker Hub (a small Node image), `registry.npmjs.org`, PyPI and GitHub. **No NVIDIA account or login is needed**: NVIDIA's registry allows anonymous pulls of the image used here |
 | Access to this repository | It is private, so `git clone` needs your GitHub credentials |
-| Free disk space | NVIDIA's PyTorch base image is an **8.3 GiB download** (compressed) and unpacks to considerably more. The model, downloaded the first time you generate an image, is another **31 GiB**, kept outside the image in `~/.cache/huggingface`. As a rough budget, allow **60 GB** free. Check with `df -h ~` and `docker info \| grep "Docker Root Dir"` (then `df -h` on that folder) |
+| Free disk space | NVIDIA's PyTorch base image is an **8.3 GiB download** (compressed) and unpacks to considerably more. The model, downloaded the first time you generate an image, is another **31 GiB**, kept outside the image in `~/.cache/huggingface`. The other models are downloaded only when you first use them, into the same folder (Z-Image about 20.5 GB, ERNIE-Image about 31.6 GB, and the music, speech and video models). As a rough budget, allow **60 GB** free for the first build, and more for each model you try. Check with `df -h ~` and `docker info \| grep "Docker Root Dir"` (then `df -h` on that folder) |
 
 ### 1. Get the code and configure it
 
 ```bash
-git clone https://github.com/NoSQLKnowHow/ai-image-studio.git
+git clone https://github.com/NoSQLKnowHow/ai-studio.git ai-image-studio
 cd ai-image-studio
 cp .env.example .env
 sed -i "s/^STUDIO_UID=.*/STUDIO_UID=$(id -u)/; s/^STUDIO_GID=.*/STUDIO_GID=$(id -g)/" .env
@@ -107,7 +111,7 @@ docker compose build --progress=plain 2>&1 | tee build.log
 | 4 | Installs the Python packages: `diffusers` from a pinned GitHub commit (Qwen-Image-2.1 is not in a release yet), `transformers`, `accelerate` and the web server |
 | 5 | Removes `torchao`, an extra library NVIDIA bundles that stops `diffusers` from importing the Qwen-Image pipeline |
 | 6 | Copies in the server and the web page |
-| 7 | **Runs a self-check** (`docker/check_image.py`): the pipeline imports, PyTorch is a CUDA build, the page is present. If something doesn't fit, **the build stops here**, with the reason, instead of failing later at your first image |
+| 7 | **Runs a self-check** (`docker/check_image.py`): the pipeline imports, PyTorch is a CUDA build, the page is present. If something doesn't fit, **the build stops here**, with the reason, instead of failing later at your first image. It also **notes, without stopping the build**, whether the music models and the other image models fit the installed `diffusers` (the `music models:` and `image models:` lines) |
 
 A successful build ends with lines like these (your version numbers may differ):
 
@@ -156,7 +160,7 @@ and changing `NGC_TAG`, which pulls another multi-GB base image. A rebuild never
 cache or your history.
 
 **Which build am I running?** The page title and the browser tab show the version, for example
-`AI Studio v1.1`. The same number comes from `curl -s localhost:8081/api/health`. If the page
+`AI Studio v1.32`. The same number comes from `curl -s localhost:8081/api/health`. If the page
 shows no version, or an older one than `git log` suggests, the page is stale: reload it with
 Ctrl+Shift+R (Cmd+Shift+R on a Mac) and check that `docker compose up -d --build` ran to the end.
 (Since v1.1 the server tells the browser to revalidate the page on every load, so a plain reload is
@@ -221,6 +225,7 @@ whole, because what is inside already is), and any archive tool can open it. Ins
   missing. A speech setting that names a folder on disk is a warning, as for the others. The backup carries on
   either way; `MANIFEST.txt` lists exactly which models are inside. (`--model`, which older command lines
   use, is still accepted and changes nothing.)
+- **The models added in 1.31 and 1.32 are not in the backup.** The script follows `STUDIO_MODEL`, `STUDIO_MUSIC_MODEL`, the upscaler file and the speech models, so Stable Audio 3.0 (and its converted copy, `~/.cache/huggingface/stable-audio-3-diffusers`), ACE-Step 1.5, Z-Image and ERNIE-Image are **not copied**: they download again when you use them, and Stable Audio needs its one-time conversion again (`scripts/convert_stable_audio_3.py`). **What you made with them is in the backup**: it is in `./data`, together with the manifests of your own image models (`data/image-models`), your looks, your Director sessions and your stories. Copy `~/.cache/huggingface` yourself if you want those models kept.
 - **The video model files are never in the backup (1.27).** They are your own folder, outside the studio (`STUDIO_VIDEO_MODELS_DIR`, about 71 GB), and so is the `LTX-2` folder (`STUDIO_VIDEO_LTX_DIR`); the summary says so and names the folder when the Video tab is set up. **Back those up yourself**, as you would any other folder of yours. **The clips are in** (`data/video`, about 14 MB for 30 s), and the summary says what they weigh; the program's caches (`data/video-cache`) and the unfinished clips' work folders are left out.
 - **Disk space:** the destination needs room for the backup plus, briefly, a copy of its biggest piece.
   Without the models the backup is about the size of the compressed Docker image: roughly 10 GB, since
@@ -428,7 +433,7 @@ first run step by step and says what each step should show.
   model sees. **Resolution** (1K or 2K, in Options) sizes every picture you add as well as the result, so cost
   grows with both: the page shows it in units and warns above `STUDIO_EDIT_WARN_UNITS` (8 until the Spark has
   measured it). A picture that is still going up, or gone from the server, blocks Generate and says so.
-- **Prompt builder:** needs an Ollama server and a model you have pulled: set `STUDIO_OLLAMA_URL` (for an Ollama on the Spark itself, `http://host.docker.internal:11434`, with Ollama listening beyond `127.0.0.1`) in `.env` (the model is `qwen4` unless you set `STUDIO_OLLAMA_MODEL`; a name with no tag finds the one tag Ollama has of it), then `docker compose up -d`. The address stays in `.env`: the page, the logs and `/api/capabilities` never show it. **Test connection** on the tab says what it found. Ollama shares the Spark's memory with the image model: **Unload from memory** gives it back, `STUDIO_OLLAMA_KEEP_ALIVE` (5 minutes) decides how long it stays, and `STUDIO_OLLAMA_NUM_CTX` (32768) how much of a conversation it remembers. One reply is written at a time (`STUDIO_BUILDER_AT_ONCE`); a reply that is silent for `STUDIO_OLLAMA_TIMEOUT_S` (120) fails with a **Retry**, and one that keeps writing is stopped at `STUDIO_OLLAMA_MAX_REPLY_S` (900). The model is given no tools and its words are shown as text, never run. The files that tell it what to ask are in `backend/studio/builder/instructions/`; they are a first draft for you to read and change.
+- **Prompt builder:** needs an Ollama server and a model you have pulled: set `STUDIO_OLLAMA_URL` (for an Ollama on the Spark itself, `http://host.docker.internal:11434`, with Ollama listening beyond `127.0.0.1`) in `.env` (the model is `qwen4` unless you set `STUDIO_OLLAMA_MODEL`; a name with no tag finds the one tag Ollama has of it), then `docker compose up -d`. The address stays in `.env`: the page, the logs and `/api/capabilities` never show it. **Test connection** on the tab says what it found. Ollama shares the Spark's memory with the image model: **Unload from memory** gives it back, `STUDIO_OLLAMA_KEEP_ALIVE` (5 minutes) decides how long it stays, and `STUDIO_OLLAMA_NUM_CTX` (32768) how much of a conversation it remembers. **You can write in several chats at once (§58):** every chat has its own reply on its way, and they are written one at a time (`STUDIO_BUILDER_AT_ONCE`, 1) in the order they were sent; a chat that waits says how many replies are ahead of it, and the list of chats says what each chat is doing. A chat has one reply at a time. A reply that is silent for `STUDIO_OLLAMA_TIMEOUT_S` (120) fails with a **Retry**, and one that keeps writing is stopped at `STUDIO_OLLAMA_MAX_REPLY_S` (900). The model is given no tools and its words are shown as text, never run. The files that tell it what to ask are in `backend/studio/builder/instructions/`; they are a first draft for you to read and change.
 - **Load model / Unload model:** the model normally loads when you press Generate, which makes the first run after a
   quiet spell slow. **Load model** (beside the model pill in the header, shown when the pill says *Model not loaded*
   or *Model problem*) loads it now, so it is ready by the time your prompt is. It makes the same memory check as a
@@ -465,6 +470,11 @@ first run step by step and says what each step should show.
   while the music model is) swaps them for you, which takes a load each time. A track you start while the other model
   is busy waits its turn in the one queue. If the music model cannot run on the server, the tab says why instead of
   showing the form.
+- **Big TIFFs (1.30):** **Edit** takes a TIFF from your camera (a hundred megapixels and 16 bits are fine) and keeps it exactly as it came. Mark the part to change: the studio shows the model a window of the file at its own detail and writes the answer back into a **copy** of the file, changing only that part's pixels, so the **TIFF** you download has the same colour profile, bit depth and tags. A file it cannot edit in place (compressed, BigTIFF, turned by a tag) is refused in words that say what to do, and a master gets no Make 4K or Enlarge. Limits: `STUDIO_MAX_MASTER_MB` (1500) and `STUDIO_MAX_MASTER_MP` (250). [`docs/DESIGN.md`](docs/DESIGN.md) §49, [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 42.
+- **Music models (1.31):** the Music tab has a model choice: **MiniMax-Music3** (as before), **Stable Audio 3.0** (instrumental music and sound effects, exactly the length you ask for) and **ACE-Step 1.5** (exactly the length you ask for, and it sings by default). Each model has its own longest track (360, 380 and 600 seconds); the lower of that and `STUDIO_MUSIC_MAX_SECONDS` (300 unless you raise it) counts. **Try on every model** makes one track on each model that can run, from the same words, length and seed. Stable Audio's files are **gated**: accept its terms on Hugging Face, put `HF_TOKEN` in `.env`, then make its converted copy **once** with `scripts/convert_stable_audio_3.py` (below); until it is there the tab shows the model disabled and says why. Settings: `STUDIO_MUSIC_DEFAULT`, `STUDIO_MUSIC_MODEL_STABLE_AUDIO`, `STUDIO_MUSIC_MODEL_ACE_STEP`, `STUDIO_MUSIC_ACE_INSTRUMENTAL`. [`docs/DESIGN.md`](docs/DESIGN.md) §51, [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 43.
+- **More image models (1.32):** **Options → Image model** lists Qwen-Image 2.1 (the default) and **Z-Image** and **ERNIE-Image**; choosing one downloads it on its first picture, and **Try every model** (under the prompt) makes the same words with the same seed on each. A model is a small **manifest file** in `data/image-models` (`STUDIO_IMAGE_MODELS_DIR` names another folder); `scripts/check_image_model.py` checks a model before you download it and writes its manifest (below), and **Look again** on the page finds a manifest you added without a restart. A model that does not fit the installed `diffusers` is shown greyed out with the reason, and the others still work. No model that you may use in the United States and that fits the Spark renders natively above 2048 px (§52.1), so higher resolution stays Make 4K, Enlarge and the TIFF work. [`docs/DESIGN.md`](docs/DESIGN.md) §52, [`docs/DEPLOY_132.md`](docs/DEPLOY_132.md).
+- **Looks, the Creative director, Story to screen and the Photo lab (1.32):** a **look** (Options → Look → Manage looks…) is a saved style and character whose words are added to every prompt; it can be written from pictures by a vision model. The **Director** tab (the seventh) finds the best picture of an idea: several directions, a picture of each, a vision model judges them, the best go round again, and nothing is kept until you press **Keep these**. It and *describe a look* need a model in Ollama that can see: **set `STUDIO_OLLAMA_VISION_MODEL`**; without it the pictures are made but not judged, and the page says so. **Make a film** turns an idea into scenes, one picture each, and an MP4 made by ffmpeg inside the image (H.264, 25 frames a second, at most 1280 px on the long side) with a slow, smooth push-in or drift, cross-fades and, if you choose one, a track under it. **Edit → Photo lab** has ten recipes for edits and **Before / after** on a finished edit. [`docs/DESIGN.md`](docs/DESIGN.md) §53 to §56, [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 44.
+- **Seeds of a batch (1.32):** ask for several pictures (or versions of a track, or vector drawings) and the **first has the seed you asked for and the others have seeds far from it and from each other**, where they used to be one after the other (123, 124, 125, 126). The card says *seed 123 and 3 others*, and each one's own seed is on its label and in the viewer. A run made before keeps its old seeds, and **Retry** and **Regenerate larger** of it still repeat it exactly. [`docs/DESIGN.md`](docs/DESIGN.md) §57.
 - **Models load from the cache:** with `STUDIO_LOCAL_FILES_ONLY=auto` (the default) a model is loaded from the cache
   with no network request at all, and only a load that fails because files are **missing** is tried again online (the
   first load, or after the cache was cleared). `true` never goes online and says how to download a missing file;
@@ -485,6 +495,11 @@ Qwen. Read it before using the images for anything else:
 explicit about generated images, so if you're unsure whether a use counts as commercial, ask Qwen.
 This repository does not contain the model; it is downloaded from Hugging Face when the studio first
 runs. Details: `docs/DESIGN.md` §18 item 2.
+
+The other models have their own terms. **Z-Image and ERNIE-Image** (1.32) are released under Apache-2.0
+(`docs/DESIGN.md` §52.1). The **music models'** licences are shown on the Music tab beside each model (MiniMax-Music3's
+asks you to say that music is machine-generated when you share it publicly), and Stable Audio 3.0's terms are
+accepted on its Hugging Face page. Read each one before you use its output for anything else.
 
 ## Development
 
@@ -512,7 +527,7 @@ curl -X POST http://127.0.0.1:8080/api/runs -H 'X-Studio-Client: 1' -H 'Content-
 ```
 
 **The version number** lives in `backend/studio/__init__.py` (`__version__`). The page shows it, the API
-reports it, and `frontend/package.json` carries the same number (as `1.1.0`); a test fails if they
+reports it, and `frontend/package.json` carries the same number (as `1.32.0`); a test fails if they
 disagree, so bump them together. 1.0 was the first build on the Spark; each release since bumps the minor
 (1.1, 1.2, 1.3, 1.4, 1.5, ...). "Version 2" in the design document names a set of features, not a version number.
 
@@ -578,6 +593,27 @@ machine-generated. The first run downloads about 29 GB. Exit codes: 0 ok, 2 bad 
 4 model load failed, 5 generation failed, 6 could not write the file, 130 interrupted (Ctrl+C stops it within a second
 or two).
 
+
+### Making Stable Audio 3.0 usable (`scripts/convert_stable_audio_3.py`, new in 1.31)
+
+Stable Audio 3.0's files cannot be loaded by name, so the studio loads a converted copy that this script makes **once**. It needs `HF_TOKEN` in `.env` (the model is gated) and downloads about as much as the model weighs; run it inside the container:
+
+```bash
+docker compose exec studio python /app/scripts/convert_stable_audio_3.py --dry-run   # shows what it would do
+docker compose exec studio python /app/scripts/convert_stable_audio_3.py             # the conversion, once (--help lists every option)
+```
+
+The copy goes to `/models/stable-audio-3-diffusers`, which is `~/.cache/huggingface/stable-audio-3-diffusers` on the Spark, the folder the Music tab looks in. [`docs/SPARK_TEST.md`](docs/SPARK_TEST.md) section 43 says what to check.
+
+### Checking and adding an image model (`scripts/check_image_model.py`, new in 1.32)
+
+```bash
+docker compose exec studio python /app/scripts/check_image_model.py --installed          # do the models the studio has fit the diffusers installed here?
+docker compose exec studio python /app/scripts/check_image_model.py Owner/Name           # check a repository before you download it; prints a draft manifest
+docker compose exec studio python /app/scripts/check_image_model.py Owner/Name --write   # save the manifest in data/image-models, then press Look again on the page
+```
+
+It says in words whether the model's pipeline class is in the installed `diffusers` and whether the call the manifest describes fits it, so a model that cannot work is found before a 20 GB download. `--help` lists the rest (`--id`, `--name`, `--libs` for a newer `diffusers` in a folder of its own, `--no-network`).
 
 ### Trying other upscaler models and settings (`scripts/upscale_probe.py`, new in 1.10)
 
